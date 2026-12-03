@@ -9,7 +9,7 @@ out in one batched Monte Carlo pass with common random numbers, then:
     if no single lever is enough, try pairs of the most effective ones;
     if nothing reaches the target, recommend the one that helps most.
 
-Every number comes with an interval, and levers that would not help are named
+Levers that would not help are named
 explicitly ("adding cache: negligible") -- the brief's correlation-vs-cause test.
 """
 from __future__ import annotations
@@ -219,7 +219,7 @@ def _explain(best: dict, base: dict, negligible: list[str], current: dict) -> st
     q = best["p99_latency_ms"]
     text = (f"{best['label']}: failure probability {p0:.0f}% -> {p1:.0f}%, "
             f"p99 latency {base['p99_latency_ms']['mean']:.0f} -> {q['mean']:.0f} ms "
-            f"(90% interval {q['p05']:.0f}-{q['p95']:.0f} ms), at ${best['cost']:.2f}/h.")
+            f"(rough estimate), at ${best['cost']:.2f}/h.")
     if negligible:
         text += " Negligible improvement from changing: " + ", ".join(negligible) + "."
     return text

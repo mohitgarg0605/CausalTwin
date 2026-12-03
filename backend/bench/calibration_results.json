@@ -1,19 +1,57 @@
 {
- "raw": 0.526,
- "calibrated": 0.833,
- "calibrated_by_kpi": {
-  "error_rate": 0.95,
-  "p99_latency_ms": 0.717
+ "n_test_incidents": 19,
+ "raw": {
+  "inside_range": 0.607,
+  "error_rate phase0": {
+   "inside": 0.27,
+   "top/bottom": 13.1
+  },
+  "error_rate phase1": {
+   "inside": 0.43,
+   "top/bottom": 25.3
+  },
+  "error_rate phase2": {
+   "inside": 0.83,
+   "top/bottom": 37.6
+  },
+  "p99_latency_ms phase0": {
+   "inside": 0.25,
+   "top/bottom": 3.5
+  },
+  "p99_latency_ms phase1": {
+   "inside": 0.33,
+   "top/bottom": 4.6
+  },
+  "p99_latency_ms phase2": {
+   "inside": 0.7,
+   "top/bottom": 8.7
+  }
  },
- "calibrated_by_fault": {
-  "bad_deploy": 0.875,
-  "cache_node_loss": 0.632,
-  "db_missing_index": 0.634,
-  "network_degradation": 0.974,
-  "noisy_neighbor": 0.9,
-  "pool_leak": 0.94,
-  "retry_misconfig": 0.888,
-  "traffic_surge": 0.859
- },
- "n_test_points": 8640
+ "calibrated": {
+  "inside_range": 0.949,
+  "error_rate phase0": {
+   "inside": 0.94,
+   "top/bottom": 83316.0
+  },
+  "error_rate phase1": {
+   "inside": 0.95,
+   "top/bottom": 20210.7
+  },
+  "error_rate phase2": {
+   "inside": 0.95,
+   "top/bottom": 199.5
+  },
+  "p99_latency_ms phase0": {
+   "inside": 0.94,
+   "top/bottom": 202.8
+  },
+  "p99_latency_ms phase1": {
+   "inside": 0.97,
+   "top/bottom": 85.5
+  },
+  "p99_latency_ms phase2": {
+   "inside": 0.95,
+   "top/bottom": 33.5
+  }
+ }
 }

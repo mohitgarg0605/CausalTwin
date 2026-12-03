@@ -1,68 +1,68 @@
-"""Fit and test prediction-band calibration (conformalised quantiles).
-
-Fit on one set of incidents, test on another. Run: python -m bench.calibrate
+"""How far can the twin's numbers be trusted? Recommend, apply to the live
+system, compare. (Widening the spread until 95% of reality fits inside was
+tried: it needs a 33x-wide range, so the app claims no interval at all.)
+Run: python -m bench.calibrate
 """
 import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-import twin.model as M
 from twin.pipeline import build_twin
-from twin.system import KPIS, SLO_FAULTS, System
+from twin.recommend import recommend
+from twin.system import KPIS, SLO_FAULTS, System, slo_breached
 
 H = 40
+EPS = {"p99_latency_ms": 1.0, "error_rate": 1e-3}
+
+
+def phase(t: int) -> int:
+    return 0 if t < 5 else 1 if t < 15 else 2  # shock, recovery, settled
 
 
 def collect(twin, seeds):
-    """For each incident and candidate action: raw bands vs. what really happened."""
     rows = []
-    for fault in SLO_FAULTS:
-        for seed in seeds:
+    for seed in seeds:
+        for fault in SLO_FAULTS:
             s = System(seed)
             s.run(400)
             s.overrides = {"replicas": s.levers["replicas"]}
             pre = s.run(25, background=False)
             s.inject(fault)
-            t0 = s.faults[fault]
-            ctx = pd.DataFrame(pre + s.run(45, background=False))
-            shifts = twin.roots(twin.nowcast(ctx))
-            actions = [({}, shifts, False), ({"replicas": 18.0}, shifts, False), ({"cache_size_gb": 12.0}, shifts, False)]
-            change = next((e for e in s.events if e["t"] == t0 and e["source"] == "change"), None)
-            if change:
-                actions.append(({}, {}, True))
-            for do, sh, rollback in actions:
-                paths = twin.simulate_many(ctx, [do], H, 40, 0, sh)[0]
-                f = s.fork()
-                if rollback:
-                    f.rollback(change)
-                f.overrides = {**f.overrides, **do}
-                real = pd.DataFrame(f.run(H, background=False))
-                for k in KPIS:
-                    rows.append((k, fault, paths[..., twin.idx[k]], real[k].to_numpy()))
-    return rows
+            seen = pre + s.run(45, background=False)
+            if np.mean([slo_breached(x) for x in seen[-10:]]) < 0.5:
+                continue
+            ctx = pd.DataFrame(seen)
+            rec = recommend(twin, ctx, s.events)["recommendation"]
+            trig = rec.get("trigger")
+            shifts = {} if trig else twin.roots(twin.nowcast(ctx))
+            paths = twin.simulate_many(ctx, [rec["do"]], H, 100, 0, shifts)[0]
+            f = s.fork()
+            if trig:
+                f.rollback(trig)
+            f.overrides = {**f.overrides, **rec["do"]}
+            real = pd.DataFrame(f.run(H, background=False))
+            for k in KPIS:
+                e = EPS[k]
+                y = np.log(real[k].to_numpy() + e)
+                lo, mid, hi = (np.log(q + e) for q in np.percentile(paths[..., twin.idx[k]].clip(0), [5, 50, 95], axis=0))
+                rows += [(seed, fault, k, phase(t), lo[t], mid[t], hi[t], y[t]) for t in range(H)]
+        print("seed", seed, "done", flush=True)
+    return pd.DataFrame(rows, columns=["seed", "fault", "kpi", "phase", "lo", "mid", "hi", "y"])
 
 
-def misfit(rows):
-    out = []
-    for k, fault, x, y in rows:
-        e = M.CAL_EPS[k]
-        lo, hi = np.percentile(x, [5, 95], axis=0)
-        s = np.maximum(np.log(lo + e) - np.log(y + e), np.log(y + e) - np.log(hi + e))
-        out += [(k, fault, M.phase(t), s[t]) for t in range(H)]
-    return pd.DataFrame(out, columns=["kpi", "fault", "phase", "s"])
+def report(d):
+    d = d.assign(inside=(d.y >= d.lo) & (d.y <= d.hi), width=np.exp(d.hi - d.lo))
+    out = {"inside_range": round(float(d.inside.mean()), 3)}
+    for (k, p), g in d.groupby(["kpi", "phase"]):
+        out[f"{k} phase{p}"] = {"inside": round(float(g.inside.mean()), 2), "top/bottom": round(float(g.width.median()), 1)}
+    return out
 
 
 if __name__ == "__main__":
-    twin = build_twin(0)["twin"]
-    fit, test = misfit(collect(twin, range(301, 305))), misfit(collect(twin, range(401, 405)))
-    cal = {k: [max(0.0, round(float(g[g.phase == p].s.quantile(0.9)), 4)) for p in range(3)] for k, g in fit.groupby("kpi")}
-    M._CAL.write_text(json.dumps(cal))
-    q = np.array([cal[k][p] for k, p in zip(test.kpi, test.phase)])
-    res = {"raw": round(float((test.s <= 0).mean()), 3), "calibrated": round(float((test.s <= q).mean()), 3),
-           "calibrated_by_kpi": {k: round(float((g.s <= q[g.index]).mean()), 3) for k, g in test.groupby("kpi")},
-           "calibrated_by_fault": {k: round(float((g.s <= q[g.index]).mean()), 3) for k, g in test.groupby("fault")},
-           "n_test_points": len(test)}
-    (M._CAL.parent.parent / "bench" / "calibration_results.json").write_text(json.dumps(res, indent=1))
-    print("widening (log units):", cal)
+    d = collect(build_twin(0)["twin"], range(801, 809))
+    n = int(len(d) / (H * len(KPIS)))
+    res = {"n_incidents": n, "simulated_5_to_95_spread": report(d)}
+    (Path(__file__).parent / "calibration_results.json").write_text(json.dumps(res, indent=1))
     print(json.dumps(res, indent=1))

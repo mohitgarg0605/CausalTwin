@@ -220,10 +220,8 @@ class Service:
         out = {}
         for k in KPIS:
             act = np.array(v["actual"][k])
-            lo, hi = np.array(v["predicted"][k]["p05"]), np.array(v["predicted"][k]["p95"])
             med = np.array(v["predicted"][k]["p50"])
-            out[k] = {"coverage_90": float(np.mean((act >= lo) & (act <= hi))),
-                      "pred_settled": float(med[-15:].mean()), "actual_settled": float(act[-15:].mean())}
+            out[k] = {"pred_settled": float(med[-15:].mean()), "actual_settled": float(act[-15:].mean())}
         out["slo_restored"] = bool(np.mean([a > SLO["p99_latency_ms"] for a in v["actual"]["p99_latency_ms"][-15:]]) < 0.2
                                    and np.mean([a > SLO["error_rate"] for a in v["actual"]["error_rate"][-15:]]) < 0.2)
         return {"grade": out}
@@ -239,8 +237,7 @@ class Service:
         done = [v for v in self.verifications if v["done"]]
         if not done:
             return {"n": 0}
-        return {"n": len(done), "slo_restored": sum(v["grade"]["slo_restored"] for v in done),
-                "coverage_90": round(float(np.mean([v["grade"][k]["coverage_90"] for v in done for k in KPIS])), 3)}
+        return {"n": len(done), "slo_restored": sum(v["grade"]["slo_restored"] for v in done)}
 
     # --- learning ------------------------------------------------------------
     def learn(self, verification: dict | None = None) -> None:
@@ -250,7 +247,13 @@ class Service:
             if self.busy:
                 return
             self.busy = "learning from outcome"
-            new = pd.DataFrame(self.rows[-(VERIFY_TICKS + 30):])
+            # only the healthy tail after the fix: learning from the outage itself
+            # teaches the twin that broken is normal (it then raises false alarms)
+            tail = self.rows[-(VERIFY_TICKS - 15):]
+            if any(slo_breached(r) for r in tail):
+                self.busy = None
+                return
+            new = pd.DataFrame(tail)
         try:
             data = pd.concat([self.data, new], ignore_index=True)
             twin = Twin(self.graph, list(LEVERS), KPIS, SLO).fit(data)
@@ -269,7 +272,10 @@ class Service:
                 return {"error": f"busy: {self.busy}"}
             self.busy = "running canary experiment"
             live = self.system.fork()
-            rows = pd.DataFrame(self.rows)
+            if self.system.faults or any(slo_breached(r) for r in self.rows[-20:]):
+                self.busy = None
+                return {"error": "The system is failing. Experiments only run on a healthy system."}
+            rows = pd.DataFrame(self.rows[-20:])
             known = pd.concat([self.data, rows], ignore_index=True)
         try:
             exp, log = run_canary(live, rounds=3, arm_ticks=20, seed=int(time.time()) % 1000)

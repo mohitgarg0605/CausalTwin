@@ -76,7 +76,7 @@ export function WhatIfPanel({ meta, state, run, busy }: { meta: Meta; state: Sta
             <div className="kpi" key={n}><div className="label">{n === 'baseline' ? 'Do nothing' : 'With your change'}</div>
               <div className="big">{pct(res[n].summary.failure_probability)}</div><div className="label">chance of failure</div>
               <div className="mono">{fmt('p99_latency_ms', res[n].summary.p99_latency_ms.mean)}</div>
-              <div className="faint">range {Math.round(res[n].summary.p99_latency_ms.p05)}–{Math.round(res[n].summary.p99_latency_ms.p95)} ms</div></div>
+              <div className="faint">rough estimate</div></div>
           ))}
         </div>
         {Object.entries(res.evidence).filter(([, e]) => !e.inside).map(([k, e]) =>
@@ -94,9 +94,9 @@ export function FixPanel({ rec, onRecommend, onApply, ver, busy }: {
     <div className="stack">
       <div className="row"><button className="btn primary" disabled={busy} onClick={onRecommend}>Find the smallest fix</button></div>
       {rec && best && <>
-        <div className={`callout ${rec.status === 'best_effort' ? 'warn' : 'ok'}`}>
+        <div className={`callout ${rec.status === 'best_effort' || rec.status === 'low_trust' ? 'warn' : 'ok'}`}>
           <b>{best.label}</b>
-          {rec.status !== 'healthy' && <div>Chance of failure {pct(rec.baseline.failure_probability)} → <b>{pct(best.failure_probability)}</b></div>}
+          {rec.status !== 'healthy' && rec.status !== 'low_trust' && <div>Chance of failure {pct(rec.baseline.failure_probability)} → <b>{pct(best.failure_probability)}</b></div>}
           <div className="muted">{rec.explanation}</div>
           {rec.status === 'best_effort' && <div>No option reaches the {pct(rec.target_failure_probability)} target. This one helps most.</div>}
         </div>
@@ -110,7 +110,7 @@ export function FixPanel({ rec, onRecommend, onApply, ver, busy }: {
         {!ver.done && <div className="callout info">Checking: {ver.actual.p99_latency_ms.length} of 40 ticks. The dashed line on the charts is the prediction.</div>}
         {ver.done && ver.grade && <div className={`callout ${ver.grade.slo_restored ? 'ok' : 'bad'}`}>
           <b>{ver.grade.slo_restored ? 'System is within its limits' : 'System is still failing'}</b>
-          {['p99_latency_ms', 'error_rate'].map(k => <div key={k}>{LABEL[k]}: predicted {fmt(k, ver.grade![k].pred_settled)}, actual {fmt(k, ver.grade![k].actual_settled)} ({pct(ver.grade![k].coverage_90)} inside the 90% range)</div>)}
+          {['p99_latency_ms', 'error_rate'].map(k => <div key={k}>{LABEL[k]}: predicted {fmt(k, ver.grade![k].pred_settled)}, actual {fmt(k, ver.grade![k].actual_settled)}</div>)}
         </div>}
         {ver.track_record.n > 0 && <div className="muted">Track record: {ver.track_record.slo_restored} of {ver.track_record.n} applied changes ended within limits.</div>}
       </>}

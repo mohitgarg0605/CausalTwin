@@ -39,7 +39,7 @@ export type Candidate = Summary & {
   do: Record<string, number>; levers: string[]; cost: number; label: string; trigger?: Event
 }
 export type Recommendation = {
-  status: 'meets_target' | 'best_effort' | 'healthy'
+  status: 'meets_target' | 'best_effort' | 'healthy' | 'low_trust'
   target_failure_probability: number; baseline: Summary; recommendation: Candidate
   alternatives: Candidate[]; negligible_levers: string[]
   root_causes: Record<string, { z?: number; explained?: number; capacity?: { input: string; factor: number } }>
@@ -53,8 +53,8 @@ export type WhatIf = {
 export type Verification = {
   id: number; t0: number; do: Record<string, number>; rollback: Event | null
   predicted: Bands; actual: Record<string, number[]>; done: boolean
-  grade?: Record<string, { coverage_90: number; pred_settled: number; actual_settled: number }> & { slo_restored: boolean }
-  track_record: { n: number; slo_restored?: number; coverage_90?: number }
+  grade?: Record<string, { pred_settled: number; actual_settled: number }> & { slo_restored: boolean }
+  track_record: { n: number; slo_restored?: number }
 }
 export type Replay = {
   t: number[]; onset_t: number; repaired: string[]

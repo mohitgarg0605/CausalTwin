@@ -57,10 +57,10 @@ export default function App() {
   const guided = async () => {
     try {
       setDemo('Step 1 of 5: starting from a healthy system'); await reset(); await wait(15000)
-      setDemo('Step 2 of 5: a bad release goes live'); setTab('Challenge'); await inject('bad_deploy'); await wait(30000)
-      setDemo('Step 3 of 5: the twin looks for the cause'); setTab('Diagnose'); await diagnose(); await wait(8000)
+      setDemo('Step 2 of 5: a bad release goes live'); setTab('Challenge'); await inject('bad_deploy'); await wait(12000)
+      setDemo('Step 3 of 5: the twin looks for the cause'); setTab('Diagnose'); await diagnose(); await wait(5000)
       setDemo('Step 4 of 5: it tests fixes in simulation and picks the cheapest that works'); setTab('Fix')
-      const r = await recommend(); await wait(8000)
+      const r = await recommend(); await wait(3000)
       if (r && r.status !== 'healthy') {
         setDemo('Step 5 of 5: fix applied. The dashed line is the prediction, the solid line is reality')
         await apply(r.recommendation); await wait(45000)

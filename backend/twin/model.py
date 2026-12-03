@@ -20,9 +20,6 @@ Three uses, one machinery:
 """
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 import networkx as nx
 import numpy as np
 import pandas as pd
@@ -31,16 +28,6 @@ from sklearn.linear_model import Ridge
 
 from . import gpu
 from .discovery import CausalGraph
-
-# Calibration: log-space widening per KPI and phase after a change
-_CAL = Path(__file__).parent / "calibration.json"
-CALIBRATION: dict[str, list[float]] = json.loads(_CAL.read_text()) if _CAL.exists() else {}
-CAL_EPS = {"p99_latency_ms": 1.0, "error_rate": 1e-3}
-
-
-def phase(t: int) -> int:
-    return 0 if t < 5 else 1 if t < 15 else 2  # shock, recovery, settled
-
 
 OWN_LAGS = (1, 2)
 PARENT_LAGS = (1,)
@@ -377,15 +364,10 @@ class Twin:
         return X[:, L:].reshape(C, n, horizon, len(self.vars))
 
     def band(self, paths: np.ndarray, k: str) -> dict[str, np.ndarray]:
-        """90% prediction band per tick, widened by how far real outcomes fell
-        outside the raw band in past incidents (conformal, bench/calibrate.py)."""
-        x = paths[..., self.idx[k]]
-        lo, mid, hi = np.percentile(x, [5, 50, 95], axis=0)
-        eps = CAL_EPS.get(k)
-        if eps is not None:
-            q = np.array([CALIBRATION[k][phase(t)] for t in range(len(mid))]) if CALIBRATION.get(k) else 0.0
-            lo, hi = (np.exp(np.log(lo + eps) - q) - eps).clip(0), np.exp(np.log(hi + eps) + q) - eps
-            hi = np.minimum(hi, max(self.hi[self.idx[k]], float(hi.min())))
+        """Spread of the simulated worlds per tick. NOT a calibrated interval:
+        measured on applied fixes, reality lands inside it only ~61% of the time
+        (bench/calibrate.py), so nothing may call it "90%"."""
+        lo, mid, hi = np.percentile(paths[..., self.idx[k]].clip(0), [5, 50, 95], axis=0)
         return {"p05": lo, "p50": mid, "p95": hi}
 
     def summarize(self, paths: np.ndarray, window: int = 20) -> dict:
@@ -393,7 +375,7 @@ class Twin:
         tail = paths[:, -window:]
         out = {}
         for k in self.kpis:
-            per_path = tail[..., self.idx[k]].mean(axis=1)
+            per_path = tail[..., self.idx[k]].clip(0).mean(axis=1)
             out[k] = {"mean": float(per_path.mean()), "p05": float(np.percentile(per_path, 5)),
                       "p95": float(np.percentile(per_path, 95))}
         breach = np.zeros(paths.shape[0], bool)

@@ -23,7 +23,7 @@ const nodeTypes = { twin: TwinNode }
 export default function CausalGraph({ graph, last, diag }: { graph: GraphView; last?: Row; diag: Diagnosis | null }) {
   const root = diag?.ranking[0]?.variable
   const nodes = graph.variables.map(v => ({
-    id: v, type: 'twin', position: { x: POS[v]?.[0] ?? 0, y: POS[v]?.[1] ?? 0 },
+    id: v, type: 'twin', measured: { width: 104, height: 42 }, width: 104, height: 42, position: { x: POS[v]?.[0] ?? 0, y: POS[v]?.[1] ?? 0 },
     data: {
       label: LABEL[v] ?? v, value: fmt(v, last?.[v]),
       cls: v === root ? 'root' : diag && v in diag.broken ? 'broken' : graph.kpis.includes(v) ? 'kpi' : graph.levers.includes(v) ? 'lever' : '',
