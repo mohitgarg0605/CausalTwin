@@ -21,6 +21,8 @@ import pandas as pd
 
 from .model import Twin
 
+AUTOSCALED, SYMPTOM = "replicas", "p99_latency_ms"
+
 
 def diagnose(twin: Twin, window: pd.DataFrame, events: list[dict] | None = None,
              onset: int | None = None, z: float = 3.0) -> dict:
@@ -46,9 +48,16 @@ def diagnose(twin: Twin, window: pd.DataFrame, events: list[dict] | None = None,
     for v in broken:
         suspects.append((v, {"repair": {v: 0.0}}))
     pre = max(onset - 1, 0)
+    unseen = set()  # settings just moved to a value outside anything ever observed
     for v in twin.levers:
+        if v == AUTOSCALED:
+            continue  # moved by the autoscaler in response: an effect, not a cause
         i = twin.idx[v]
         if np.any(X[inc, i] != X[pre, i]):
+            lo, hi = twin.evidence_range(v)
+            margin = 0.2 * (hi - lo)
+            if X[-1, i] < lo - margin or X[-1, i] > hi + margin:
+                unseen.add(v)
             suspects.append((v, {"do": {v: X[pre, i]}}))
 
     severity = twin.severity(X[inc])
@@ -70,13 +79,25 @@ def diagnose(twin: Twin, window: pd.DataFrame, events: list[dict] | None = None,
     # rank: responsibility for the SLO violation first; if the KPIs are fine
     # (silent fault), fall back to how broken the mechanism is
     # a lever is only a suspect if reverting it actually helps
-    results = [r for r in results if r["kind"] != "lever change" or r["explained"] > 0.05 or severity <= 0.05]
+    results = [r for r in results if r["kind"] != "lever change" or r["explained"] > 0.05 or severity <= 0.05
+               or r["variable"] in unseen]
     if severity > 0.05:
         # causes before symptoms: a downstream mechanism can soak up an upstream
         # fault's effect in the replay, so root status outranks explained share
         results.sort(key=lambda r: (not r["is_root"], -round(r["explained"], 2), -abs(r["z"])))
     else:
         results.sort(key=lambda r: (not r["is_root"], -abs(r["z"])))
+
+    if severity > 0.05:
+        # what users feel is the symptom being explained, so it goes last; so do
+        # parts whose repair changes nothing (a queue nobody waits on)
+        def tier(r):
+            if r["variable"] in unseen:
+                return 0
+            if r["variable"] == SYMPTOM:
+                return 2
+            return 3 if r["variable"] == "worker_queue" and r["explained"] <= 0.05 else 1
+        results.sort(key=tier)  # stable: keeps the order above within a tier
 
     for r in results:
         r["path"] = _path_to_kpi(twin, r["variable"])

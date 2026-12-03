@@ -109,6 +109,8 @@ class System:
         value = float(np.clip(value, lo, hi))
         if name in ("replicas", "db_pool_size", "retry_limit", "workers"):
             value = round(value)
+        else:
+            value = round(value, 2)
         self.levers[name] = value
         self.events.append({"t": self.t, "type": "config_change", "detail": f"{name}={value}", "source": source})
 

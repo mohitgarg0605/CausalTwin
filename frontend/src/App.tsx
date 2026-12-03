@@ -41,6 +41,12 @@ export default function App() {
     poll()
     return () => { live = false }
   }, [])
+  // once the system has recovered, the old diagnosis no longer describes it
+  const wasFailing = useRef(false)
+  useEffect(() => {
+    if (state?.breached) wasFailing.current = true
+    else if (wasFailing.current && state && !state.incident_active) { wasFailing.current = false; setDiag(null) }
+  }, [state])
   const loadGraph = useCallback(() => { api.graph().then(setGraph).catch(() => {}) }, [])
   useEffect(loadGraph, [state?.version, loadGraph])
 

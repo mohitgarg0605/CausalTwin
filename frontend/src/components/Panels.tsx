@@ -139,7 +139,7 @@ export function ChallengePanel({ meta, onInject, onReset, tick }: { meta: Meta; 
   useEffect(() => { api.scoreboard().then(setSb).catch(() => {}) }, [tick])
   return (
     <div className="stack">
-      <p className="muted">Break the live system. The twin is never told which fault you picked. Wait about 30 seconds, then press "Why is it failing?"</p>
+      <p className="muted">Break the live system. The twin is never told which fault you picked. Wait about 30 seconds, then open Diagnose and press "Why is it failing?"</p>
       <div className="row"><button className="btn danger" onClick={() => onInject(null)}>Random hidden fault</button><button className="btn" onClick={onReset}>Repair everything</button></div>
       <div className="stack">{Object.entries(meta.faults).map(([k, d]) => <button key={k} className="btn small" style={{ textAlign: 'left' }} onClick={() => onInject(k)}>{d}</button>)}</div>
       {sb && <><h3>Scoreboard: {sb.solved} of {sb.attempted} correct</h3>

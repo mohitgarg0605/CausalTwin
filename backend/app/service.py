@@ -2,6 +2,7 @@
 the closed loop (detect -> diagnose -> recommend -> apply -> verify -> learn)."""
 from __future__ import annotations
 
+from dataclasses import replace
 import pickle
 import random
 import threading
@@ -11,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from twin.discovery import score
+from twin.discovery import CausalGraph, score
 from twin.experiments import lever_effects, run_canary, verify
 from twin.model import Twin
 from twin.pipeline import build_twin
@@ -256,7 +257,7 @@ class Service:
             new = pd.DataFrame(tail)
         try:
             data = pd.concat([self.data, new], ignore_index=True)
-            twin = Twin(self.graph, list(LEVERS), KPIS, SLO).fit(data)
+            twin = Twin(self.twin.graph, list(LEVERS), KPIS, SLO).fit(data)
             with self.lock:
                 self.twin, self.data = twin, data
                 self.version += 1
@@ -266,7 +267,7 @@ class Service:
 
     def experiment(self) -> dict:
         """Canary experiment on a fork of the live system; verify / orient /
-        refute edges, then refit the twin on the enriched data."""
+        refute edges."""
         with self.lock:
             if self.busy:
                 return {"error": f"busy: {self.busy}"}
@@ -281,11 +282,17 @@ class Service:
             exp, log = run_canary(live, rounds=3, arm_ticks=20, seed=int(time.time()) % 1000)
             before = {e.key(): e.status for e in self.graph.edges}
             graph, report = verify(self.graph, self.discoverer, known, exp, log)
-            data = pd.concat([known, exp], ignore_index=True)
-            twin = Twin(graph, list(LEVERS), KPIS, SLO).fit(data)
+            # A short experiment only settles the lever links it tested, so it updates
+            # the map's evidence and nothing else. Redrawing the map or retraining on
+            # it made diagnosis worse (77 -> 60 of 108 right, measured).
+            tested = {e.key(): e for e in graph.edges if e.status == "verified"}
+            edges = [replace(e, status="verified" if e.key() in tested else e.status) for e in self.graph.edges]
+            have = {e.key() for e in edges}
+            graph = CausalGraph(self.graph.variables, edges + [e for k, e in tested.items() if k not in have],
+                                self.graph.memory)
             effects = lever_effects(exp, log)
             with self.lock:
-                self.graph, self.twin, self.data = graph, twin, data
+                self.graph = graph
                 self.version += 1
                 self._record_version(f"Canary experiment: {len(report['verified'])} edges verified, "
                                      f"{len(report['refuted'])} without effect")

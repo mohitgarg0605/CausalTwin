@@ -24,30 +24,30 @@
     }
   },
   "root_cause": {
-    "n_incidents": 27,
+    "n_incidents": 54,
     "summary": {
       "CausalTwin (counterfactual)": {
-        "top1": 0.593,
-        "top3": 0.741
+        "top1": 0.796,
+        "top3": 0.944
       },
       "Most anomalous metric": {
-        "top1": 0.259,
-        "top3": 0.556
+        "top1": 0.519,
+        "top3": 0.722
       },
       "Most correlated with latency": {
-        "top1": 0.333,
-        "top3": 0.519
+        "top1": 0.296,
+        "top3": 0.556
       }
     },
     "causaltwin_top1_by_fault": {
       "bad_deploy": 1.0,
-      "cache_node_loss": 0.0,
-      "db_missing_index": 1.0,
-      "network_degradation": 1.0,
+      "cache_node_loss": 0.67,
+      "db_missing_index": 0.83,
+      "network_degradation": 0.5,
       "noisy_neighbor": 1.0,
-      "pool_leak": 0.0,
-      "retry_misconfig": 0.0,
-      "traffic_surge": 0.33,
+      "pool_leak": 0.5,
+      "retry_misconfig": 0.67,
+      "traffic_surge": 1.0,
       "worker_crash": 1.0
     }
   },
