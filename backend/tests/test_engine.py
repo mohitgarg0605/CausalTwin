@@ -66,5 +66,8 @@ def test_experiments_improve_the_graph(history, discoverer):
     g = discoverer.fit(history)
     exp, log = run_canary(live, seed=0)
     g2, report = verify(g, discoverer, history, exp, log)
-    assert score(g2, TRUE_EDGES)["f1"] > score(g, TRUE_EDGES)["f1"]
+    before, after = score(g, TRUE_EDGES), score(g2, TRUE_EDGES)
+    # experiments orient and prune: fewer structural errors, fewer ambiguous edges
+    assert after["shd"] < before["shd"] and after["n_ambiguous"] < before["n_ambiguous"]
+    assert after["f1"] >= before["f1"]
     assert any(e.status == "verified" for e in g2.edges)

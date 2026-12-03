@@ -94,6 +94,7 @@ class Edge:
 class CausalGraph:
     variables: list[str]
     edges: list[Edge] = field(default_factory=list)
+    memory: set[str] = field(default_factory=set)  # variables with genuine own-lag dynamics (queues, warm-up)
 
     def parents(self, v: str) -> list[str]:
         return [e.src for e in self.edges if e.dst == v and e.directed]
@@ -200,7 +201,8 @@ class Discoverer:
                 directed = a in self.exo or tau > 0
                 edges.append(Edge(a, b, tau, r, directed=directed))
             done.add((i, j))
-        return CausalGraph(self.vars, edges)
+        memory = {self.vars[i] for i, j, tau, r in links if i == j and tau > 0}
+        return CausalGraph(self.vars, edges, memory)
 
     def fit_matrix(self, M: np.ndarray) -> CausalGraph:
         pre = {j: self._preselect(M, j) for j in range(len(self.vars))}
@@ -216,12 +218,16 @@ class Discoverer:
         rng = np.random.default_rng(seed)
         n = len(M)
         counts: dict[tuple[str, str], list[Edge]] = {}
+        mem: dict[str, int] = {}
         for _ in range(n_boot):
             starts = rng.integers(0, n - block, size=n // block)
             idx = np.concatenate([np.arange(s, s + block) for s in starts])
-            for e in self.fit_matrix(M[idx]).edges:
+            g = self.fit_matrix(M[idx])
+            for e in g.edges:
                 k = e.key() if e.directed else tuple(sorted(e.key()))
                 counts.setdefault(k, []).append(e)
+            for v in g.memory:
+                mem[v] = mem.get(v, 0) + 1
         edges = []
         for k, es in counts.items():
             conf = len(es) / n_boot
@@ -238,7 +244,7 @@ class Discoverer:
             if r is not None and r.directed and e.directed and (r.confidence, r.strength) > (e.confidence, e.strength):
                 continue
             out.append(e)
-        return CausalGraph(self.vars, out)
+        return CausalGraph(self.vars, out, {v for v, c in mem.items() if c / n_boot >= threshold})
 
 
 def score(graph: CausalGraph, truth: set[tuple[str, str]]) -> dict:

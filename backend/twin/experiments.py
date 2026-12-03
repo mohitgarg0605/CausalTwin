@@ -24,12 +24,25 @@ import pandas as pd
 from scipy.stats import t as student_t
 
 from .discovery import CausalGraph, Discoverer, Edge
-from .system import DEFAULT_LEVERS, LEVERS, METRICS, System
+from .system import LEVERS, METRICS, System
 
 
-def run_canary(live: System, levers: list[str] | None = None, rounds: int = 4,
+# Safe test ranges: scaling resources up is safe, starving them is not, so
+# arms span from a little below the default up to the lever's ceiling. This is
+# also what gives the twin evidence (trees can't extrapolate past what they saw).
+SAFE_LEVELS = {
+    "replicas": [5, 8, 11, 15, 20],
+    "cache_size_gb": [3.0, 5.0, 8.0, 12.0, 16.0],
+    "db_pool_size": [24, 40, 60, 90, 120],
+    "retry_limit": [0, 1, 2, 3],
+    "workers": [6, 10, 14, 19, 24],
+}
+
+
+def run_canary(live: System, levers: list[str] | None = None, rounds: int = 2,
                arm_ticks: int = 12, seed: int = 0) -> tuple[pd.DataFrame, list[dict]]:
-    """Switchback experiment on a fork of the live system. Returns telemetry
+    """Switchback experiment on a fork of the live system: every lever visits
+    each of its safe levels in random order, `rounds` times. Returns telemetry
     and a log of every arm (lever, value, tick range)."""
     canary = live.fork()
     canary.rng = np.random.default_rng(seed)
@@ -38,13 +51,8 @@ def run_canary(live: System, levers: list[str] | None = None, rounds: int = 4,
     rows, log = [], []
     for _ in range(rounds):
         for lever in rng.permutation(levers):
-            lo, hi = LEVERS[lever]
-            base = DEFAULT_LEVERS[lever]
-            for value in rng.permutation([base * 0.6, base * 1.5]):  # low and high arm, random order
-                value = float(np.clip(value, lo, hi))
-                if lever in ("replicas", "db_pool_size", "retry_limit", "workers"):
-                    value = round(value) if lever != "retry_limit" else (0 if value < base else 3)
-                canary.overrides = {lever: value}
+            for value in rng.permutation(SAFE_LEVELS[lever]):
+                canary.overrides = {lever: float(value)}
                 start = canary.t
                 rows.extend(canary.step(background=False) for _ in range(arm_ticks))
                 log.append({"lever": lever, "value": value, "start": start, "end": canary.t})
@@ -125,4 +133,4 @@ def verify(graph: CausalGraph, discoverer: Discoverer, observational: pd.DataFra
         edges.append(e)
     before = {e.key() for e in graph.edges}
     report["added"] = [e.key() for e in edges if e.key() not in before and (e.dst, e.src) not in before]
-    return CausalGraph(graph.variables, edges), report
+    return CausalGraph(graph.variables, edges, new.memory), report

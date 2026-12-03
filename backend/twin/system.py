@@ -60,15 +60,16 @@ TRUE_EDGES = {
 # Hidden faults the twin must diagnose. `event` = what shows up in the event
 # log (None = silent, as most real faults are).
 FAULTS = {
-    "bad_deploy": {"event": "deploy", "root": "api_cpu", "desc": "New release halves API throughput"},
-    "db_missing_index": {"event": "db_migration", "root": "db_latency_ms", "desc": "Migration dropped an index; DB capacity collapses"},
-    "cache_node_loss": {"event": None, "root": "cache_hit", "desc": "A cache node died; effective cache shrinks"},
-    "pool_leak": {"event": None, "root": "pool_util", "desc": "Connection leak slowly drains the DB pool"},
-    "noisy_neighbor": {"event": None, "root": "api_cpu", "desc": "Co-tenant steals CPU from API hosts"},
-    "network_degradation": {"event": None, "root": "db_latency_ms", "desc": "Packet loss adds latency to every DB call"},
-    "worker_crash": {"event": None, "root": "worker_queue", "desc": "Most workers crash-loop; jobs back up"},
-    "traffic_surge": {"event": None, "root": "traffic_rps", "desc": "Flash sale doubles traffic"},
-    "retry_misconfig": {"event": "config_change", "root": "retry_rps", "desc": "Client config push: timeout 1s->120ms, retries 5"},
+    "bad_deploy": {"event": "deploy", "roots": ["api_cpu"], "desc": "New release halves API throughput"},
+    "db_missing_index": {"event": "db_migration", "roots": ["db_latency_ms"], "desc": "Migration dropped an index; DB capacity collapses"},
+    "cache_node_loss": {"event": None, "roots": ["cache_hit"], "desc": "A cache node died; effective cache shrinks"},
+    "pool_leak": {"event": None, "roots": ["pool_util"], "desc": "Connection leak slowly drains the DB pool"},
+    "noisy_neighbor": {"event": None, "roots": ["api_cpu"], "desc": "Co-tenant steals CPU from API hosts"},
+    "network_degradation": {"event": None, "roots": ["db_latency_ms"], "desc": "Packet loss adds latency to every DB call"},
+    "worker_crash": {"event": None, "roots": ["worker_queue"], "desc": "Most workers crash-loop; jobs back up"},
+    "traffic_surge": {"event": None, "roots": ["traffic_rps"], "desc": "Flash sale doubles traffic"},
+    # a config push changes a lever (retry_limit) and a hidden client timeout (error mechanism)
+    "retry_misconfig": {"event": "config_change", "roots": ["retry_limit", "error_rate"], "desc": "Client config push: timeout 1s->120ms, retries 5"},
 }
 
 
@@ -116,6 +117,18 @@ class System:
             self.timeout_ms = 120.0
         if ev:
             self.events.append({"t": self.t, "type": ev, "detail": "", "source": "change"})
+
+    def rollback(self, event: dict) -> bool:
+        """Revert a change event. Only faults that change introduced go away
+        (rolling back an innocent deploy fixes nothing, as in real life)."""
+        hit = [f for f, t0 in self.faults.items() if t0 == event["t"] and FAULTS[f]["event"] == event["type"]]
+        for f in hit:
+            del self.faults[f]
+            if f == "retry_misconfig":
+                self.levers["retry_limit"] = DEFAULT_LEVERS["retry_limit"]
+                self.timeout_ms = TIMEOUT_MS
+        self.events.append({"t": self.t, "type": "rollback", "detail": f"{event['type']}@{event['t']}", "source": "operator"})
+        return bool(hit)
 
     def clear_faults(self) -> None:
         self.faults.clear()
@@ -173,11 +186,9 @@ class System:
         per_replica = 110.0
         svc_ms = 15.0
         if "bad_deploy" in f:
-            per_replica *= 0.5
-            svc_ms *= 2.0
+            per_replica *= 0.45
         if "noisy_neighbor" in f:
-            per_replica *= 0.55
-            svc_ms *= 1.8
+            per_replica *= 0.5
         capacity = L["replicas"] * per_replica * rng.lognormal(0, 0.03)
         retries = self.retry_next
         load = traffic + retries
@@ -222,8 +233,7 @@ class System:
         mean_ms = 4.0 + api_ms + miss * (db_ms * 3 + pool_wait_ms) + 1.5
         p99 = min(4000.0, mean_ms * math.exp(2.326 * SIGMA - SIGMA**2 / 2)) * rng.lognormal(0, 0.03)  # gateway cap
         timeouts = _p_exceed(mean_ms, self.timeout_ms)
-        bug = 0.03 if "bad_deploy" in f else 0.0
-        error = 1 - (1 - timeouts) * (1 - miss * pool_fail) * (1 - bug)
+        error = 1 - (1 - timeouts) * (1 - miss * pool_fail)
         error = float(np.clip(error + rng.normal(0, 0.0015), 0.0, 1.0))
 
         # client retries feed back next tick (the retry storm loop)
