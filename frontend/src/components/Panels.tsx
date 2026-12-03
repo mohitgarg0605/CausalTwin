@@ -125,7 +125,7 @@ export function LearnPanel({ graph, run, busy, onDone }: { graph: GraphView; run
     <div className="stack">
       <p className="muted">Data alone shows what moves together. To learn what causes what, the twin changes one setting at a time on a copy of the system.</p>
       <div className="row"><button className="btn primary" disabled={busy} onClick={async () => { setR(await run('Running experiment', api.experiment)); onDone() }}>Run canary experiment</button></div>
-      {r && !r.error && <div className="callout info"><div><b>Proven:</b> {list(r.verified)}</div><div><b>Disproved:</b> {list(r.refuted)}</div><div><b>Direction settled:</b> {list(r.oriented)}</div></div>}
+      {r && !r.error && <div className="callout info"><div><b>Proven:</b> {list(r.verified)}</div><div><b>No effect seen:</b> {list(r.refuted)}</div></div>}
       {r?.error && <div className="callout warn">{r.error}</div>}
       <h3>Twin versions</h3>
       <table className="t"><thead><tr><th>#</th><th>What changed</th><th className="num">Links</th><th className="num">Proven</th></tr></thead>

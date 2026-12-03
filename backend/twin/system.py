@@ -72,6 +72,8 @@ FAULTS = {
     "retry_misconfig": {"event": "config_change", "roots": ["retry_limit", "error_rate"], "desc": "Client config push: timeout 1s->120ms, retries 5"},
 }
 
+SLO_FAULTS = [f for f in FAULTS if f != "worker_crash"]  # the silent one never hits users
+
 
 def _p_exceed(mean_ms: float, threshold: float) -> float:
     """P(latency > threshold) for a lognormal with the given mean."""

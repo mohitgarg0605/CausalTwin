@@ -1,0 +1,52 @@
+discovery {
+ "observational": {
+  "precision": 0.75,
+  "recall": 0.48,
+  "f1": 0.585,
+  "skeleton_precision": 0.696,
+  "skeleton_recall": 0.667,
+  "skeleton_f1": 0.681,
+  "shd": 20,
+  "n_edges": 24,
+  "n_ambiguous": 8
+ },
+ "after_canary_experiments": {
+  "precision": 0.75,
+  "recall": 0.48,
+  "f1": 0.585,
+  "skeleton_precision": 0.75,
+  "skeleton_recall": 0.625,
+  "skeleton_f1": 0.682,
+  "shd": 17,
+  "n_edges": 20,
+  "n_ambiguous": 4
+ }
+}
+rca {
+ "n_incidents": 27,
+ "summary": {
+  "CausalTwin (counterfactual)": {
+   "top1": 0.889,
+   "top3": 0.963
+  },
+  "Most anomalous metric": {
+   "top1": 0.556,
+   "top3": 0.815
+  },
+  "Most correlated with latency": {
+   "top1": 0.074,
+   "top3": 0.444
+  }
+ },
+ "causaltwin_top1_by_fault": {
+  "bad_deploy": 1.0,
+  "cache_node_loss": 1.0,
+  "db_missing_index": 0.67,
+  "network_degradation": 1.0,
+  "noisy_neighbor": 1.0,
+  "pool_leak": 1.0,
+  "retry_misconfig": 0.33,
+  "traffic_surge": 1.0,
+  "worker_crash": 1.0
+ }
+}

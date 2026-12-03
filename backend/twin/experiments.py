@@ -8,16 +8,18 @@ So the twin intervenes. On a canary cell (a fork of the live system, as a
 canary deployment would be), each lever is set to randomised values in a
 switchback design. Randomisation breaks every confounder, so:
 
-1. Effect test: did metric M respond to lever L? (regression of M on the
-   randomised L, HAC-free because arms are long and alternate.)
-2. Pooled re-discovery: observational + interventional data together give
-   levers real variance, so their direct edges become identifiable.
-3. Orientation: for an ambiguous same-tick pair A--B, if some lever moves A
-   but leaves B untouched, A cannot cause B, so the edge is B -> A.
-4. Refutation: an observational edge out of a lever the experiment shows has
-   no effect on its target is removed.
+1. Effect test: did metric M respond to lever L? (regression on the randomised
+   dose, adjusted for traffic, with whole arms as the unit of analysis.)
+2. Re-discovery on telemetry + experiment data gives levers real variance, so
+   their links become identifiable; only links the effect test confirms are kept.
+3. Direction of a metric-to-metric link is only inferred (right about half the
+   time when checked one by one), so it is labelled "oriented", never "verified".
+   It stays because diagnosis is measurably better with it: 87% vs 65-72% right
+   first guess without (108 development incidents, two independent histories).
 """
 from __future__ import annotations
+
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -62,7 +64,7 @@ def run_canary(live: System, levers: list[str] | None = None, rounds: int = 2,
 
 def lever_effects(df: pd.DataFrame, log: list[dict], burn_in: int = 3) -> dict[str, dict[str, dict]]:
     """Total effect of each lever on each metric from the randomised arms.
-    Returns {lever: {metric: {"effect": change per unit, "t": t-stat, "p": p}}}."""
+    Returns {lever: {metric: {"effect": change per unit of log(1 + lever), "t": t-stat, "p": p}}}."""
     out: dict[str, dict[str, dict]] = {}
     t_index = df["t"].to_numpy()
     for lever in {a["lever"] for a in log}:
@@ -74,19 +76,23 @@ def lever_effects(df: pd.DataFrame, log: list[dict], burn_in: int = 3) -> dict[s
         # arm means as the unit of analysis: robust to autocorrelation within an arm
         groups = [sub[(sub.t >= a["start"] + burn_in) & (sub.t < a["end"])] for a in arms]
         x = np.array([a["value"] for a in arms], float)
+        traffic = np.log(np.array([g["traffic_rps"].mean() for g in groups]))
         res = {}
         for m in METRICS:
+            if m == "traffic_rps":
+                continue
             y = np.array([g[m].mean() for g in groups])
             y = np.log(y + 1e-3) if m not in ("api_cpu", "cache_hit", "error_rate") else y
-            xc = x - x.mean()
-            if xc @ xc == 0 or len(x) < 3:
+            # log-dose response, adjusted for the traffic each arm happened to get
+            A = np.column_stack([np.log1p(x), traffic, np.ones(len(x))])
+            df_ = len(x) - A.shape[1]
+            if np.ptp(x) == 0 or df_ < 2:
                 continue
-            beta = (xc @ (y - y.mean())) / (xc @ xc)
-            resid = y - y.mean() - beta * xc
-            se = np.sqrt(resid @ resid / max(len(x) - 2, 1) / (xc @ xc)) + 1e-12
-            tstat = beta / se
-            res[m] = {"effect": float(beta), "t": float(tstat),
-                      "p": float(2 * student_t.sf(abs(tstat), max(len(x) - 2, 1)))}
+            coef = np.linalg.lstsq(A, y, rcond=None)[0]
+            r_ = y - A @ coef
+            se = np.sqrt(r_ @ r_ / df_ * np.linalg.pinv(A.T @ A)[0, 0]) + 1e-12
+            tstat = coef[0] / se
+            res[m] = {"effect": float(coef[0]), "t": float(tstat), "p": float(2 * student_t.sf(abs(tstat), df_))}
         out[lever] = res
     return out
 
@@ -96,41 +102,50 @@ def affected(effects: dict, alpha: float = 0.01) -> dict[str, set[str]]:
 
 
 def verify(graph: CausalGraph, discoverer: Discoverer, observational: pd.DataFrame,
-           interventional: pd.DataFrame, log: list[dict], n_boot: int = 0) -> tuple[CausalGraph, dict]:
-    """Re-discover on pooled data, then orient / verify / refute with the
-    experiment's effect tests. Returns the new graph and a change report."""
-    pooled = pd.concat([observational, interventional], ignore_index=True)
-    new = discoverer.fit_stable(pooled, n_boot=n_boot) if n_boot else discoverer.fit(pooled)
+           interventional: pd.DataFrame, log: list[dict]) -> tuple[CausalGraph, dict]:
+    """Re-discover on telemetry + experiment data, then let the randomised
+    experiment settle what it can. `graph` is what was known before.
+
+    verified  lever moved, metric moved. Proof.
+    oriented  a working assumption, NOT proof: some lever strongly moved one end
+              of an undirected link and left the other flat.
+    refuted   lever link seen in data only, no sign of it in the experiment.
+              A link proven earlier is never erased by a later weak result
+              (retry_limit does nothing while there is nothing to retry)."""
+    pooled = discoverer.fit(pd.concat([observational, interventional], ignore_index=True))
     raw = lever_effects(interventional, log)
     effects = affected(raw)
-    # for orientation demand clear evidence on both sides: A strongly moved, B clearly flat
     strong = {L: {m for m, r in ms.items() if r["p"] < 1e-3} for L, ms in raw.items()}
     flat = {L: {m for m, r in ms.items() if r["p"] > 0.3} for L, ms in raw.items()}
-    tested = set(effects)
-    report = {"oriented": [], "verified": [], "refuted": [], "added": [], "effects": effects}
-
+    pval = lambda e: raw[e.src].get(e.dst, {}).get("p", 1.0)
+    report = {"verified": [], "refuted": [], "oriented": [], "added": [], "effects": effects}
     edges: list[Edge] = []
-    for e in new.edges:
-        # refute lever edges the randomised experiment contradicts
-        if e.src in tested and e.dst not in effects[e.src]:
-            report["refuted"].append(e.key())
-            continue
-        if not e.directed:
-            a, b = e.src, e.dst
-            moves_a_not_b = any(a in strong[L] and b in flat[L] for L in raw)
-            moves_b_not_a = any(b in strong[L] and a in flat[L] for L in raw)
-            if moves_a_not_b and not moves_b_not_a:
-                e.src, e.dst, e.directed = b, a, True
+    for e in pooled.edges:
+        if e.src in effects:
+            if pval(e) > 0.1:
+                report["refuted"].append(e.key())
+                continue
+            if e.dst in effects[e.src]:
+                e.status = "verified"
+                report["verified"].append(e.key())
+        elif not e.directed:
+            a_only = any(e.src in strong[L] and e.dst in flat[L] for L in raw)
+            b_only = any(e.dst in strong[L] and e.src in flat[L] for L in raw)
+            if a_only != b_only:
+                if a_only:
+                    e.src, e.dst = e.dst, e.src
+                e.directed, e.status = True, "oriented"
                 report["oriented"].append(e.key())
-            elif moves_b_not_a and not moves_a_not_b:
-                e.directed = True
-                report["oriented"].append(e.key())
-        if e.directed and e.src in tested and e.dst in effects[e.src]:
-            e.status = "verified"
-            report["verified"].append(e.key())
-        elif e.key() in report["oriented"]:
-            e.status = "verified"
         edges.append(e)
-    before = {e.key() for e in graph.edges}
-    report["added"] = [e.key() for e in edges if e.key() not in before and (e.dst, e.src) not in before]
-    return CausalGraph(graph.variables, edges, new.memory), report
+    have = {e.key() for e in edges}
+    for e in graph.edges:
+        if e.src not in effects or e.key() in have:
+            continue
+        if e.status == "verified" or pval(e) <= 0.1:
+            edges.append(replace(e, status="verified" if e.status == "verified" or e.dst in effects[e.src] else e.status))
+        else:
+            report["refuted"].append(e.key())
+    proven = {e.key() for e in edges if e.status == "verified"}
+    report["refuted"] = sorted(set(report["refuted"]) - proven)
+    report["added"] = sorted({e.key() for e in edges} - {e.key() for e in graph.edges})
+    return CausalGraph(graph.variables, edges, pooled.memory), report

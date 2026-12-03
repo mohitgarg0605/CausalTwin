@@ -1,0 +1,19 @@
+{
+ "raw": 0.526,
+ "calibrated": 0.833,
+ "calibrated_by_kpi": {
+  "error_rate": 0.95,
+  "p99_latency_ms": 0.717
+ },
+ "calibrated_by_fault": {
+  "bad_deploy": 0.875,
+  "cache_node_loss": 0.632,
+  "db_missing_index": 0.634,
+  "network_degradation": 0.974,
+  "noisy_neighbor": 0.9,
+  "pool_leak": 0.94,
+  "retry_misconfig": 0.888,
+  "traffic_surge": 0.859
+ },
+ "n_test_points": 8640
+}

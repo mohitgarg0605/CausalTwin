@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from itertools import combinations
 
+import networkx as nx
 import numpy as np
 import pandas as pd
 
@@ -85,15 +86,19 @@ def recommend(twin: Twin, context: pd.DataFrame, events: list[dict] | None = Non
     # change can break (external load, a root with no causes, can't be rolled back)
     X = context[twin.vars].to_numpy(dtype=float)
     trigger = _trigger(events, context, twin.detect_onset(X))
-    revertible = [v for v in shifts if any(p != v for p, _ in twin.specs[v])]
-    if revertible and len(revertible) == len(shifts) and trigger:
+    external = [v for v in shifts if all(p == v for p, _ in twin.specs[v])]
+    if trigger and not external and twin.breaching(X)[-10:].mean() >= 0.5:
         paths = twin.simulate_many(context, [{}], HORIZON, N, seed, shifts={})[0]
         c = {"do": {}, "levers": ["rollback"], "cost": 0.0,
              "label": f"Roll back the {trigger['type'].replace('_', ' ')} at t={trigger['t']}", "trigger": trigger}
         c.update(_score(twin, paths))
         cands.append(c)
 
-    if base["failure_probability"] <= target:
+    # Reality outranks the forecast. If the SLO is being violated right now and
+    # the twin forecasts recovery on its own, the twin is missing something.
+    failing_now = twin.breaching(X)[-10:].mean() >= 0.5
+    low_trust = bool(failing_now and base["failure_probability"] <= 0.5)
+    if base["failure_probability"] <= target and not failing_now:
         none = {"do": {}, "levers": [], "cost": 0.0, "label": "No action needed", **base}
         return {"status": "healthy", "target_failure_probability": target, "baseline": base,
                 "recommendation": none, "alternatives": [], "negligible_levers": [],
@@ -113,7 +118,14 @@ def recommend(twin: Twin, context: pd.DataFrame, events: list[dict] | None = Non
                 cands.append(c)
         ok = [c for c in cands if c["failure_probability"] <= target]
 
-    if ok:
+    rollback = next((c for c in cands if c["levers"] == ["rollback"]), None)
+    if failing_now and rollback:
+        # a change landed right when it broke: undoing it is free and reversible,
+        # so try it first; if that fails, the next recommendation excludes it
+        best, status = rollback, ("meets_target" if rollback["failure_probability"] <= target else "best_effort")
+    elif low_trust:
+        best, status = _upstream_lever(twin, broken, cands, current), "low_trust"
+    elif ok:
         best = min(ok, key=lambda c: (c["cost"], c["failure_probability"], len(c["levers"])))
         status = "meets_target"
     else:
@@ -139,8 +151,23 @@ def recommend(twin: Twin, context: pd.DataFrame, events: list[dict] | None = Non
         "negligible_levers": negligible,
         "root_causes": {v: {k: d[k] for k in ("z", "explained") if k in d} | ({"capacity": d["scale"]} if d.get("scale") else {})
                         for v, d in shifts.items()},
-        "explanation": _explain(best, base, negligible, current),
+        "explanation": ("The system is failing now, but the twin forecasts it would recover by itself, so its numbers "
+                        "can't be trusted here. Suggested from the cause map instead: " + best["label"] + "."
+                        if status == "low_trust" else _explain(best, base, negligible, current)),
     }
+
+
+def _upstream_lever(twin: Twin, broken: dict, cands: list[dict], current: dict) -> dict:
+    """Without a forecast to trust, act on the map: push the lever closest
+    upstream of the most broken part as far as the evidence allows."""
+    for v in sorted((v for v in broken if v not in twin.kpis), key=lambda v: -abs(broken[v]["z"])):
+        near = [l for l in twin.levers if nx.has_path(twin.dag, l, v)]
+        if near:
+            lever = min(near, key=lambda l: (nx.shortest_path_length(twin.dag, l, v), l))
+            opts = [c for c in cands if c["levers"] == [lever]]
+            if opts:
+                return max(opts, key=lambda c: abs(c["do"][lever] - current[lever]))
+    return min(cands, key=lambda c: (c["severity"], c["cost"]))
 
 
 def _trigger(events: list[dict], context: pd.DataFrame, onset: int) -> dict | None:
@@ -148,8 +175,9 @@ def _trigger(events: list[dict], context: pd.DataFrame, onset: int) -> dict | No
     if not events or "t" not in context:
         return None
     t0 = int(context["t"].iloc[onset])
-    near = [e for e in events if e["type"] in REVERTIBLE and e.get("source") != "autoscaler"
-            and t0 - 15 <= e["t"] <= t0 + 3]
+    undone = {e["detail"] for e in events if e["type"] == "rollback"}
+    near = [e for e in events if e["type"] in REVERTIBLE and e.get("source") == "change"
+            and f"{e['type']}@{e['t']}" not in undone and t0 - 15 <= e["t"] <= t0 + 3]
     return min(near, key=lambda e: abs(e["t"] - t0)) if near else None
 
 

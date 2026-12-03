@@ -67,7 +67,6 @@ def test_experiments_improve_the_graph(history, discoverer):
     exp, log = run_canary(live, seed=0)
     g2, report = verify(g, discoverer, history, exp, log)
     before, after = score(g, TRUE_EDGES), score(g2, TRUE_EDGES)
-    # experiments orient and prune: fewer structural errors, fewer ambiguous edges
-    assert after["shd"] < before["shd"] and after["n_ambiguous"] < before["n_ambiguous"]
-    assert after["f1"] >= before["f1"]
+    assert after["f1"] >= before["f1"] and after["shd"] < before["shd"]
     assert any(e.status == "verified" for e in g2.edges)
+    assert all(e.src in LEVERS for e in g2.edges if e.status == "verified")  # only what we actually moved

@@ -53,7 +53,8 @@ class Service:
         self.graph = built["graph"]
         self.data: pd.DataFrame = built["data"]
         self.discoverer = built["discoverer"]
-        self.obs_score = score(self.discoverer.fit(built["history"]), TRUE_EDGES)
+        self.telemetry: pd.DataFrame = built["history"]
+        self.obs_score = score(self.discoverer.fit(self.telemetry), TRUE_EDGES)
         self._record_version("Initial twin: discovery on 5.5h of telemetry + canary experiments")
 
     def _record_version(self, note: str) -> None:
@@ -112,6 +113,8 @@ class Service:
             self.system.clear_faults()
             self.system.overrides = {}
             for k, v in DEFAULT_LEVERS.items():
+                if k == "replicas":
+                    continue  # the autoscaler owns it; cutting it now would cause an outage
                 self.system.set_lever(k, v, source="operator")
             return {"ok": True}
 
@@ -158,8 +161,7 @@ class Service:
     def _bands(self, paths: np.ndarray) -> dict:
         bands = {}
         for k in KPIS + ["api_cpu", "db_latency_ms"]:
-            x = paths[..., self.twin.idx[k]]
-            bands[k] = {q: np.percentile(x, p, axis=0).round(4).tolist() for q, p in (("p05", 5), ("p50", 50), ("p95", 95))}
+            bands[k] = {q: x.round(5).tolist() for q, x in self.twin.band(paths, k).items()}
         return bands
 
     def recommend(self) -> dict:
@@ -267,22 +269,23 @@ class Service:
                 return {"error": f"busy: {self.busy}"}
             self.busy = "running canary experiment"
             live = self.system.fork()
-            history = pd.concat([self.data, pd.DataFrame(self.rows)], ignore_index=True)
+            rows = pd.DataFrame(self.rows)
+            known = pd.concat([self.data, rows], ignore_index=True)
         try:
-            exp, log = run_canary(live, rounds=1, seed=int(time.time()) % 1000)
+            exp, log = run_canary(live, rounds=3, arm_ticks=20, seed=int(time.time()) % 1000)
             before = {e.key(): e.status for e in self.graph.edges}
-            graph, report = verify(self.graph, self.discoverer, history, exp, log)
-            data = pd.concat([history, exp], ignore_index=True)
+            graph, report = verify(self.graph, self.discoverer, known, exp, log)
+            data = pd.concat([known, exp], ignore_index=True)
             twin = Twin(graph, list(LEVERS), KPIS, SLO).fit(data)
             effects = lever_effects(exp, log)
             with self.lock:
                 self.graph, self.twin, self.data = graph, twin, data
                 self.version += 1
                 self._record_version(f"Canary experiment: {len(report['verified'])} edges verified, "
-                                     f"{len(report['refuted'])} refuted, {len(report['oriented'])} oriented")
+                                     f"{len(report['refuted'])} without effect")
             newly = [list(k) for k in report["verified"] if before.get(k) != "verified"]
             return {"verified": [list(k) for k in report["verified"]], "newly_verified": newly,
-                    "refuted": [list(k) for k in report["refuted"]], "oriented": [list(k) for k in report["oriented"]],
+                    "refuted": [list(k) for k in report["refuted"]],
                     "effects": {L: {m: round(r["effect"], 4) for m, r in ms.items() if r["p"] < 0.01}
                                 for L, ms in effects.items()},
                     "arms": len(log), "ticks": len(exp)}

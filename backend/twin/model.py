@@ -20,6 +20,9 @@ Three uses, one machinery:
 """
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import networkx as nx
 import numpy as np
 import pandas as pd
@@ -28,6 +31,16 @@ from sklearn.linear_model import Ridge
 
 from . import gpu
 from .discovery import CausalGraph
+
+# Calibration: log-space widening per KPI and phase after a change
+_CAL = Path(__file__).parent / "calibration.json"
+CALIBRATION: dict[str, list[float]] = json.loads(_CAL.read_text()) if _CAL.exists() else {}
+CAL_EPS = {"p99_latency_ms": 1.0, "error_rate": 1e-3}
+
+
+def phase(t: int) -> int:
+    return 0 if t < 5 else 1 if t < 15 else 2  # shock, recovery, settled
+
 
 OWN_LAGS = (1, 2)
 PARENT_LAGS = (1,)
@@ -190,12 +203,21 @@ class Twin:
 
     # --- what-if -------------------------------------------------------------
     def detect_onset(self, X: np.ndarray) -> int:
-        """First tick where a KPI breaches its SLO (minus a small lead); else a
-        third of the way in."""
-        for t in range(self.max_lag, len(X)):
-            if any(X[t, self.idx[k]] > thr for k, thr in self.slo.items()):
-                return max(t - 2, self.max_lag)
-        return max(len(X) // 3, self.max_lag)
+        """Start of the LATEST breach episode (minus a small lead); with no
+        breach at all (silent fault), a third of the way in."""
+        bad = np.flatnonzero(self.breaching(X))
+        bad = bad[bad >= self.max_lag]
+        if not len(bad):
+            return max(len(X) // 3, self.max_lag)
+        start = bad[-1]
+        for t in bad[::-1]:
+            if start - t > 8:  # 8 healthy ticks in between: an older, separate incident
+                break
+            start = t
+        return max(int(start) - 2, self.max_lag)
+
+    def breaching(self, X: np.ndarray) -> np.ndarray:
+        return np.any([X[..., self.idx[k]] > thr for k, thr in self.slo.items()], axis=0)
 
     def frozen_residuals(self, X: np.ndarray, onset: int) -> np.ndarray:
         """Mechanism noise with each variable's own past held at its pre-incident
@@ -225,6 +247,9 @@ class Twin:
                    direction, e.g. DB idling because traffic stalled, is a symptom)
         root     = harmful, with no harmful upstream cause"""
         X = context[self.vars].to_numpy(dtype=float)
+        bad = self.breaching(X)
+        if bad.any() and not bad[-8:].any():
+            return {}  # that incident is over; don't carry it forward
         onset = self.detect_onset(X)
         if onset >= len(X) - 2:
             return {}
@@ -350,6 +375,18 @@ class Twin:
                     new = np.where(pins[v][0], pins[v][1], new)
                 X[:, t, i] = new
         return X[:, L:].reshape(C, n, horizon, len(self.vars))
+
+    def band(self, paths: np.ndarray, k: str) -> dict[str, np.ndarray]:
+        """90% prediction band per tick, widened by how far real outcomes fell
+        outside the raw band in past incidents (conformal, bench/calibrate.py)."""
+        x = paths[..., self.idx[k]]
+        lo, mid, hi = np.percentile(x, [5, 50, 95], axis=0)
+        eps = CAL_EPS.get(k)
+        if eps is not None:
+            q = np.array([CALIBRATION[k][phase(t)] for t in range(len(mid))]) if CALIBRATION.get(k) else 0.0
+            lo, hi = (np.exp(np.log(lo + eps) - q) - eps).clip(0), np.exp(np.log(hi + eps) + q) - eps
+            hi = np.minimum(hi, max(self.hi[self.idx[k]], float(hi.min())))
+        return {"p05": lo, "p50": mid, "p95": hi}
 
     def summarize(self, paths: np.ndarray, window: int = 20) -> dict:
         """KPI distribution over the settled tail of the horizon."""

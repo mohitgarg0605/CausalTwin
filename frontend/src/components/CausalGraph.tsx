@@ -45,7 +45,7 @@ export default function CausalGraph({ graph, last, diag }: { graph: GraphView; l
         </ReactFlow>
       </div>
       <div className="legend">
-        <span><i style={{ color: 'var(--ok)' }} />Proven by experiment</span>
+        <span><i style={{ color: 'var(--ok)' }} />Effect proven by experiment</span>
         <span><i style={{ color: 'var(--faint)', borderTopStyle: 'dashed' }} />Found in data only</span>
         <span>No arrow: direction unknown</span>
         <span style={{ color: 'var(--bad)' }}>Red: broken</span>

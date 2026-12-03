@@ -1,26 +1,26 @@
 {
   "discovery": {
     "observational": {
-      "precision": 0.75,
-      "recall": 0.48,
-      "f1": 0.585,
-      "skeleton_precision": 0.696,
-      "skeleton_recall": 0.667,
-      "skeleton_f1": 0.681,
-      "shd": 20,
-      "n_edges": 24,
-      "n_ambiguous": 8
+      "precision": 0.713,
+      "recall": 0.352,
+      "f1": 0.47,
+      "skeleton_precision": 0.658,
+      "skeleton_recall": 0.616,
+      "skeleton_f1": 0.635,
+      "shd": 23.0,
+      "n_edges": 22.6,
+      "n_ambiguous": 10.2
     },
     "after_canary_experiments": {
-      "precision": 0.75,
-      "recall": 0.48,
-      "f1": 0.585,
-      "skeleton_precision": 0.75,
-      "skeleton_recall": 0.625,
-      "skeleton_f1": 0.682,
-      "shd": 17,
-      "n_edges": 20,
-      "n_ambiguous": 4
+      "precision": 0.65,
+      "recall": 0.416,
+      "f1": 0.504,
+      "skeleton_precision": 0.698,
+      "skeleton_recall": 0.65,
+      "skeleton_f1": 0.669,
+      "shd": 20.6,
+      "n_edges": 22.8,
+      "n_ambiguous": 6.6
     }
   },
   "root_cause": {
@@ -31,19 +31,19 @@
         "top3": 0.926
       },
       "Most anomalous metric": {
-        "top1": 0.333,
+        "top1": 0.407,
         "top3": 0.741
       },
       "Most correlated with latency": {
-        "top1": 0.296,
-        "top3": 0.704
+        "top1": 0.185,
+        "top3": 0.593
       }
     },
     "causaltwin_top1_by_fault": {
       "bad_deploy": 1.0,
-      "cache_node_loss": 0.0,
+      "cache_node_loss": 0.33,
       "db_missing_index": 1.0,
-      "network_degradation": 1.0,
+      "network_degradation": 0.67,
       "noisy_neighbor": 1.0,
       "pool_leak": 0.33,
       "retry_misconfig": 0.67,
@@ -52,25 +52,94 @@
     }
   },
   "what_if": {
-    "n_scenarios": 9,
+    "n_scenarios": 12,
     "n_candidate_fixes": 6,
     "summary": {
       "CausalTwin (hybrid SCM)": {
-        "picks_working_fix": 0.778,
-        "direction_acc": 0.759,
-        "severity_mae": 1.434
+        "picks_working_fix": 0.5,
+        "direction_acc": 0.514,
+        "severity_mae": 2.148
       },
       "Correlational ML": {
-        "picks_working_fix": 0.111,
-        "direction_acc": 0.63,
-        "severity_mae": 1.724
+        "picks_working_fix": 0.5,
+        "direction_acc": 0.708,
+        "severity_mae": 1.736
       },
       "Linear causal twin": {
-        "picks_working_fix": 0.222,
-        "direction_acc": 0.667,
-        "severity_mae": 1.372
+        "picks_working_fix": 0.167,
+        "direction_acc": 0.556,
+        "severity_mae": 1.664
       }
     }
   },
-  "runtime_s": 121784.2
+  "closed_loop": {
+    "n_incidents": 24,
+    "incidents_by_fault": {
+      "bad_deploy": 6,
+      "noisy_neighbor": 6,
+      "traffic_surge": 6,
+      "db_missing_index": 3,
+      "retry_misconfig": 2,
+      "cache_node_loss": 1
+    },
+    "resolved_rate": {
+      "Always 20 replicas": 0.708,
+      "CausalTwin (first action)": 0.75,
+      "CausalTwin (up to two actions)": 0.958,
+      "Correlational ML": 0.167,
+      "Linear causal twin": 0.375,
+      "Runbook: undo latest change, else 20 replicas": 0.917
+    },
+    "by_fault": {
+      "bad_deploy": {
+        "Always 20 replicas": 1.0,
+        "CausalTwin (first action)": 1.0,
+        "CausalTwin (up to two actions)": 1.0,
+        "Correlational ML": 0.0,
+        "Linear causal twin": 0.17,
+        "Runbook: undo latest change, else 20 replicas": 1.0
+      },
+      "cache_node_loss": {
+        "Always 20 replicas": 0.0,
+        "CausalTwin (first action)": 0.0,
+        "CausalTwin (up to two actions)": 1.0,
+        "Correlational ML": 1.0,
+        "Linear causal twin": 0.0,
+        "Runbook: undo latest change, else 20 replicas": 0.0
+      },
+      "db_missing_index": {
+        "Always 20 replicas": 0.0,
+        "CausalTwin (first action)": 0.67,
+        "CausalTwin (up to two actions)": 1.0,
+        "Correlational ML": 1.0,
+        "Linear causal twin": 0.0,
+        "Runbook: undo latest change, else 20 replicas": 1.0
+      },
+      "noisy_neighbor": {
+        "Always 20 replicas": 1.0,
+        "CausalTwin (first action)": 1.0,
+        "CausalTwin (up to two actions)": 1.0,
+        "Correlational ML": 0.0,
+        "Linear causal twin": 0.67,
+        "Runbook: undo latest change, else 20 replicas": 1.0
+      },
+      "retry_misconfig": {
+        "Always 20 replicas": 0.0,
+        "CausalTwin (first action)": 0.5,
+        "CausalTwin (up to two actions)": 1.0,
+        "Correlational ML": 0.0,
+        "Linear causal twin": 0.0,
+        "Runbook: undo latest change, else 20 replicas": 1.0
+      },
+      "traffic_surge": {
+        "Always 20 replicas": 0.83,
+        "CausalTwin (first action)": 0.5,
+        "CausalTwin (up to two actions)": 0.83,
+        "Correlational ML": 0.0,
+        "Linear causal twin": 0.67,
+        "Runbook: undo latest change, else 20 replicas": 0.83
+      }
+    }
+  },
+  "runtime_s": 518.0
 }
