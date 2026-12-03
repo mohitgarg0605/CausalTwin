@@ -22,6 +22,7 @@ import pandas as pd
 
 from . import gpu
 from .model import Twin
+from .system import EXTERNAL
 
 # Illustrative running cost per unit-hour of each lever (USD). Only the
 # ordering matters for "smallest intervention"; swap in real prices freely.
@@ -29,6 +30,7 @@ UNIT_COST = {"replicas": 0.12, "cache_size_gb": 0.05, "db_pool_size": 0.002, "wo
 INTEGER = {"replicas", "db_pool_size", "retry_limit", "workers"}
 REVERTIBLE = {"deploy", "config_change", "db_migration"}
 HORIZON, TAIL = 40, 15
+STRESS = 1.25
 
 
 def _candidates(twin: Twin, current: dict[str, float]) -> list[dict]:
@@ -86,7 +88,7 @@ def recommend(twin: Twin, context: pd.DataFrame, events: list[dict] | None = Non
     # change can break (external load, a root with no causes, can't be rolled back)
     X = context[twin.vars].to_numpy(dtype=float)
     trigger = _trigger(events, context, twin.detect_onset(X))
-    external = [v for v in shifts if all(p == v for p, _ in twin.specs[v])]
+    external = [v for v in shifts if v in EXTERNAL]
     if trigger and not external and twin.breaching(X)[-10:].mean() >= 0.5:
         paths = twin.simulate_many(context, [{}], HORIZON, N, seed, shifts={})[0]
         c = {"do": {}, "levers": ["rollback"], "cost": 0.0,
@@ -105,7 +107,23 @@ def recommend(twin: Twin, context: pd.DataFrame, events: list[dict] | None = Non
                 "root_causes": {}, "explanation": "The twin predicts the system stays within its SLO "
                 f"(failure probability {base['failure_probability'] * 100:.0f}%); no intervention is worth its cost."}
 
-    ok = [c for c in cands if c["failure_probability"] <= target]
+    # Stress test: mid-incident forecasts run optimistic, so a fix must also hold
+    # if external load rises by STRESS. Scores below are the worse of the two.
+    inputs = sorted(EXTERNAL & set(twin.models))
+    load = {v: float(context[v].iloc[-10:].mean()) * STRESS for v in inputs if v in twin.order}
+
+    def stress(group: list[dict]) -> None:
+        sims = twin.simulate_many(context, [{**load, **c["do"]} for c in group], HORIZON, N, seed, shifts)
+        for c, paths in zip(group, sims):
+            hard = _score(twin, paths)
+            c["stress_failure_probability"] = max(c["failure_probability"], hard["failure_probability"])
+            c["severity"] = max(c["severity"], hard["severity"])
+
+    levers_only = [c for c in cands if c["levers"] != ["rollback"]]
+    if failing_now:
+        stress(levers_only)
+    risk = lambda c: c.get("stress_failure_probability", c["failure_probability"])
+    ok = [c for c in cands if risk(c) <= target]
     if not ok:  # no single lever suffices: combine the strongest two
         top = sorted((c for c in cands if c["levers"][0] != "rollback"), key=lambda c: c["severity"])[:4]
         pairs = [(a, b) for a, b in combinations(top, 2) if a["levers"][0] != b["levers"][0]]
@@ -116,7 +134,9 @@ def recommend(twin: Twin, context: pd.DataFrame, events: list[dict] | None = Non
                      "cost": a["cost"] + b["cost"], "label": f"{a['label']} and {b['label'][0].lower()}{b['label'][1:]}"}
                 c.update(_score(twin, paths))
                 cands.append(c)
-        ok = [c for c in cands if c["failure_probability"] <= target]
+                if failing_now:
+                    stress([c])
+        ok = [c for c in cands if risk(c) <= target]
 
     rollback = next((c for c in cands if c["levers"] == ["rollback"]), None)
     if failing_now and rollback:
@@ -124,13 +144,23 @@ def recommend(twin: Twin, context: pd.DataFrame, events: list[dict] | None = Non
         # so try it first; if that fails, the next recommendation excludes it
         best, status = rollback, ("meets_target" if rollback["failure_probability"] <= target else "best_effort")
     elif low_trust:
-        best, status = _upstream_lever(twin, broken, cands, current), "low_trust"
+        surge = any(v in inputs for v in shifts)  # load is the cause: nothing inside is broken
+        best = (None if surge else _upstream_lever(twin, broken, cands, current)) or min(cands, key=lambda c: (c["severity"], c["cost"]))
+        status = "low_trust"
     elif ok:
         best = min(ok, key=lambda c: (c["cost"], c["failure_probability"], len(c["levers"])))
         status = "meets_target"
     else:
         best = min(cands, key=lambda c: (c["severity"], c["cost"]))
         status = "best_effort"
+        mapped = _upstream_lever(twin, broken, cands, current)
+        if failing_now and mapped and best["levers"] != ["rollback"] and not set(mapped["levers"]) & set(best["levers"]):
+            # forecast alone is not enough: also act on the cause map
+            both = {"do": {**best["do"], **mapped["do"]}, "levers": best["levers"] + mapped["levers"],
+                    "cost": best["cost"] + mapped["cost"],
+                    "label": f"{best['label']} and {mapped['label'][0].lower()}{mapped['label'][1:]}"}
+            both.update(_score(twin, twin.simulate_many(context, [both["do"]], HORIZON, N, seed, shifts)[0]))
+            best = both
 
     # levers that would not help: the correlation-vs-cause verdict per knob
     effect = {}
@@ -157,17 +187,20 @@ def recommend(twin: Twin, context: pd.DataFrame, events: list[dict] | None = Non
     }
 
 
-def _upstream_lever(twin: Twin, broken: dict, cands: list[dict], current: dict) -> dict:
+def _upstream_lever(twin: Twin, broken: dict, cands: list[dict], current: dict) -> dict | None:
     """Without a forecast to trust, act on the map: push the lever closest
     upstream of the most broken part as far as the evidence allows."""
+    G = nx.DiGraph(twin.dag.edges)
+    G.add_edges_from(e.key() for e in twin.graph.edges if e.directed)
+    # external causes (a traffic surge) have no lever; look at what they overload
     for v in sorted((v for v in broken if v not in twin.kpis), key=lambda v: -abs(broken[v]["z"])):
-        near = [l for l in twin.levers if nx.has_path(twin.dag, l, v)]
+        near = [l for l in twin.levers if l in G and v in G and nx.has_path(G, l, v)]
         if near:
-            lever = min(near, key=lambda l: (nx.shortest_path_length(twin.dag, l, v), l))
+            lever = min(near, key=lambda l: (nx.shortest_path_length(G, l, v), l))
             opts = [c for c in cands if c["levers"] == [lever]]
             if opts:
                 return max(opts, key=lambda c: abs(c["do"][lever] - current[lever]))
-    return min(cands, key=lambda c: (c["severity"], c["cost"]))
+    return None
 
 
 def _trigger(events: list[dict], context: pd.DataFrame, onset: int) -> dict | None:

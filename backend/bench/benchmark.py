@@ -1,6 +1,6 @@
 """CausalTwin benchmark: every number in the README comes from here.
 
-Incident seeds are held out: development used seeds below 600 only. The twin
+Incident seeds are held out: development used seeds below 700 only. The twin
 finds each incident's onset itself; the baselines are told it.
 
 Ground truth is the live system itself: faults are injected for real and every
@@ -24,7 +24,7 @@ from twin.discovery import score
 from twin.model import Twin
 from twin.pipeline import build_twin
 from twin.rca import diagnose
-from twin.recommend import recommend
+from twin.recommend import UNIT_COST, recommend
 from twin.system import slo_breached
 from twin.system import FAULTS, KPIS, LEVERS, METRICS, SLO, TRUE_EDGES, System
 
@@ -32,6 +32,7 @@ OUT = Path(__file__).parent / "results.json"
 HORIZON, TAIL = 40, 15
 CANDIDATES = [{}, {"replicas": 14}, {"replicas": 20}, {"cache_size_gb": 12.0}, {"db_pool_size": 90},
               {"retry_limit": 0}, {"workers": 20}]
+MAX_ALL = {"replicas": 20, "cache_size_gb": 16.0, "db_pool_size": 120, "workers": 24}
 SLO_FAULTS = [f for f in FAULTS if f != "worker_crash"]
 
 
@@ -173,22 +174,28 @@ def bench_closed_loop(hybrid: Twin, linear: Twin, corr: CorrelationalML, seeds) 
             if not ok:
                 r2 = recommend(hybrid, pd.DataFrame((seen + out)[-90:]), f.events)["recommendation"]
                 ok2 = play(f, r2["do"], r2.get("trigger"))[2]
-            add = lambda m, v: rows.append({"method": m, "fault": fault, "resolved": v})
-            add("CausalTwin (first action)", ok)
+            cost = lambda do: sum(max(0.0, v - s.levers[k]) * UNIT_COST[k] for k, v in do.items())
+            add = lambda m, v, do=None: rows.append({"method": m, "fault": fault, "resolved": v,
+                                                     "cost": np.nan if do is None else cost(do)})
+            add("CausalTwin (first action)", ok, rec["do"])
             add("CausalTwin (up to two actions)", ok2)
-            add("Runbook: undo latest change, else 20 replicas", play(s, {} if change else {"replicas": 20}, change)[2])
-            add("Always 20 replicas", play(s, {"replicas": 20})[2])
+            add("Runbook: undo latest change, else 20 replicas", play(s, {} if change else {"replicas": 20}, change)[2],
+                {} if change else {"replicas": 20})
+            add("Everything to maximum", play(s, MAX_ALL)[2], MAX_ALL)
+            add("Always 20 replicas", play(s, {"replicas": 20})[2], {"replicas": 20})
             for name, sev in (("Linear causal twin", twin_severities(linear, ctx)),
                               ("Correlational ML", [corr.predict_severity(ctx, d) for d in CANDIDATES])):
-                add(name, play(s, CANDIDATES[int(np.argmin(sev))])[2])
+                pick = CANDIDATES[int(np.argmin(sev))]
+                add(name, play(s, pick)[2], pick)
     df = pd.DataFrame(rows)
     ours = df[df.method == "CausalTwin (up to two actions)"]
     return {"n_incidents": int(len(ours)), "incidents_by_fault": ours.fault.value_counts().to_dict(),
             "resolved_rate": df.groupby("method")["resolved"].mean().round(3).to_dict(),
+            "extra_cost_usd_per_hour": df.groupby("method")["cost"].mean().dropna().round(2).to_dict(),
             "by_fault": df.pivot_table(index="fault", columns="method", values="resolved").round(2).to_dict(orient="index")}
 
 
-def bench_discovery(seeds=range(600, 605)) -> dict:
+def bench_discovery(seeds=range(700, 705)) -> dict:
     """Mean over held-out systems, not one lucky seed."""
     rows = {"observational": [], "after_canary_experiments": []}
     for seed in seeds:
@@ -206,13 +213,13 @@ def main(fast: bool = False) -> dict:
         "discovery": bench_discovery(),
     }
     print("discovery", json.dumps(results["discovery"], indent=1), flush=True)
-    results["root_cause"] = bench_rca(twin, seeds=(201,) if fast else (611, 612, 613))
+    results["root_cause"] = bench_rca(twin, seeds=(201,) if fast else (711, 712, 713))
     print("rca", json.dumps(results["root_cause"], indent=1), flush=True)
     linear = Twin(built["graph"], list(LEVERS), KPIS, SLO).fit(data, kind="linear")
     corr = CorrelationalML(data)
-    results["what_if"] = bench_whatif(twin, linear, corr, seeds=(221,) if fast else (621, 622))
+    results["what_if"] = bench_whatif(twin, linear, corr, seeds=(221,) if fast else (721, 722))
     print("what-if", json.dumps(results["what_if"], indent=1), flush=True)
-    results["closed_loop"] = bench_closed_loop(twin, linear, corr, seeds=(501,) if fast else range(601, 607))
+    results["closed_loop"] = bench_closed_loop(twin, linear, corr, seeds=(501,) if fast else range(701, 707))
     print("closed-loop", json.dumps(results["closed_loop"], indent=1), flush=True)
     results["runtime_s"] = round(time.time() - t0, 1)
     OUT.write_text(json.dumps(results, indent=2))

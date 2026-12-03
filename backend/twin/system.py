@@ -37,6 +37,7 @@ METRICS = [
     "db_latency_ms", "pool_util", "worker_queue", "p99_latency_ms", "error_rate",
 ]
 VARIABLES = list(LEVERS) + METRICS
+EXTERNAL = {"traffic_rps"}  # load that arrives from outside; nobody here controls it
 KPIS = ["p99_latency_ms", "error_rate"]
 SLO = {"p99_latency_ms": 500.0, "error_rate": 0.02}
 
