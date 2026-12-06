@@ -4,7 +4,7 @@
 
 SNH'26, AI track, challenge SNH-AI-01.
 
-**Live app: https://causaltwin-361518961258.asia-south1.run.app**
+**Live app: https://causaltwin-361518961258.asia-south1.run.app** (short link: [bit.ly/mohitcausaltwin](https://bit.ly/mohitcausaltwin))
 
 ## Submission
 
@@ -13,9 +13,9 @@ SNH'26, AI track, challenge SNH-AI-01.
 | Registration ID | SNH-FHS959N2 |
 | Project ID | SNH-AI-01 |
 | Name | Mohit Garg |
-| Presentation | TODO |
-| Demo video | TODO |
-| Live app | https://causaltwin-361518961258.asia-south1.run.app |
+| Presentation | [Deck (PDF, Google Drive)](https://drive.google.com/file/d/1YG1i0VHeCbJ-VUS7oalQ4d62w6TYc8MU/view?usp=sharing) |
+| Demo video | [youtu.be/NP3fabVklhc](https://youtu.be/NP3fabVklhc) |
+| Live app | https://causaltwin-361518961258.asia-south1.run.app (short: [bit.ly/mohitcausaltwin](https://bit.ly/mohitcausaltwin)) |
 | Source code | https://github.com/mohitgarg0605/CausalTwin |
 
 ## Try it
