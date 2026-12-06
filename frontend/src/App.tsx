@@ -1,5 +1,5 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react'
-import { api, Candidate, fmt, LABEL, Diagnosis, GraphView, Meta, Recommendation, Row, State, Verification } from './api'
+import { api, Candidate, CLIENT, fmt, LABEL, Diagnosis, GraphView, Meta, Recommendation, Row, State, Verification } from './api'
 import CausalGraph from './components/CausalGraph'
 import { ChallengePanel, DiagnosePanel, FixPanel, LearnPanel, ProofPanel, Run, WhatIfPanel } from './components/Panels'
 import MetricStrip, { EventLog } from './components/Telemetry'
@@ -13,7 +13,7 @@ const DOING: Record<string, string> = {
   Diagnosing: 'Replaying the incident with each suspect repaired, one at a time',
   'Simulating fixes': 'Testing candidate fixes in simulated futures, including a stress test with 25% more traffic',
   Applying: 'Applying the change to the live system and recording the twin’s prediction',
-  Injecting: 'Choosing a hidden fault that will hurt users, and injecting it',
+  Injecting: 'Choosing a hidden fault that will hurt users (right after a repair, the shop first settles for a few seconds)',
   Repairing: 'Clearing faults and restoring the default settings',
   Simulating: 'Running simulated futures with and without your change',
   'Running experiment': 'Changing one setting at a time on a copy of the system',
@@ -65,6 +65,7 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null)
   const [demo, setDemo] = useState<string | null>(null)
   const since = useRef(-1)
+  const seenAction = useRef(-1)  // last shared action this page has accounted for
 
   useEffect(() => {
     let live = true
@@ -73,6 +74,16 @@ export default function App() {
         const s = await api.state(since.current)
         if (!live) return
         since.current = s.t
+        // the demo is shared: say so when someone else changes the shop, or it looks random
+        const a = s.last_action
+        if (a && a.seq > seenAction.current) {
+          if (seenAction.current >= 0 && a.by !== CLIENT) {
+            const msg = { inject: 'Another visitor just broke the shop.', reset: 'Another visitor just repaired the shop.',
+              apply: 'Another visitor just applied a fix.' }[a.kind] + ' This is a shared live demo.'
+            setToast(msg); setTimeout(() => setToast(t => (t === msg ? null : t)), 8000)
+          }
+          seenAction.current = a.seq
+        } else if (!a && seenAction.current < 0) seenAction.current = 0
         setState(s)
         setRows(old => [...old, ...s.rows].slice(-300))
         const v = await api.verification()
@@ -151,7 +162,7 @@ export default function App() {
     checking: <>Fix applied. Watching whether reality follows the twin’s prediction.</>,
     found: <><em>{LABEL[diag?.ranking[0]?.variable ?? ''] ?? ''}</em> is the cause. Now find the cheapest fix.</>,
     failing: <>Pages take <em>{fmt('p99_latency_ms', now?.p99_latency_ms)}</em> and {fmt('error_rate', now?.error_rate)} of requests fail. Why?</>,
-    brewing: <>Something changed, but users are not hurt yet. Wait, or ask for an early guess.</>,
+    brewing: <>A fault is active, but users are not hurt yet. Some faults build up slowly and take up to a minute. Wait, or ask for an early guess.</>,
     resolved: <>Fixed. The twin predicted p99 <em>{fmt('p99_latency_ms', freshVer?.grade?.p99_latency_ms?.pred_settled)}</em>; reality settled at <em>{fmt('p99_latency_ms', freshVer?.grade?.p99_latency_ms?.actual_settled)}</em>.</>,
     healthy: <>A live online shop and its digital twin. Break the shop, and the twin must find out why.</>,
   }[mood]
@@ -163,9 +174,10 @@ export default function App() {
           <svg className="logo" viewBox="0 0 32 32" aria-hidden="true"><circle cx="9" cy="10" r="4.5" /><circle cx="23" cy="22" r="4.5" className="hot" /><path d="M12.5 13.5l6.5 5.5" /></svg>
           <h1>CausalTwin</h1>
         </div>
-        <span className={`pill ${state.breached ? 'bad' : 'ok'}`} role="status"><span className="dot" />{state.breached ? 'Failing' : 'Healthy'}</span>
-        <span className="pill quiet" title="The simulated shop runs live; one tick is 5 simulated seconds">t{state.t}</span>
-        <span className="pill quiet" title="Each experiment or lesson makes a new twin version">twin v{state.version}</span>
+        {/* three states: some faults take up to a minute to reach users, and 'Healthy' would look like nothing happened */}
+        <span className={`pill ${state.breached ? 'bad' : state.incident_active ? 'brewing' : 'ok'}`} role="status"
+          title={!state.breached && state.incident_active ? 'A fault is active but users are not affected yet' : undefined}>
+          <span className="dot" />{state.breached ? 'Failing' : state.incident_active ? 'Fault active' : 'Healthy'}</span>
         {(working || state.busy) && <span className="pill info"><span className="spin" />{working ?? state.busy}</span>}
         <span className="spacer" />
         {demo && <span className="demo-step" role="status">{demo}</span>}

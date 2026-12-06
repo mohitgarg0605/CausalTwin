@@ -60,10 +60,11 @@ button { font: inherit; color: inherit; }
 .pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .pill.ok { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
 .pill.bad { color: var(--bad); background: var(--bad-soft); border-color: transparent; }
+.pill.brewing { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
+.pill.brewing .dot { animation: beat 1.6s ease-in-out infinite; }
 .pill.bad .dot { animation: beat 1.2s ease-in-out infinite; }
 .pill.warn { color: var(--warn); background: var(--warn-soft); border-color: transparent; height: 22px; font-size: 11px; }
 .pill.info { color: var(--info); background: var(--info-soft); border-color: transparent; }
-.pill.quiet { border-color: transparent; background: transparent; color: var(--faint); padding: 0 4px; }
 .spin { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; }
 .demo-step { font-size: 13px; color: var(--info); background: var(--info-soft); padding: 5px 12px; border-radius: 99px; animation: fadeIn .3s ease; }
 
@@ -246,7 +247,6 @@ input[type=range] { accent-color: var(--text); }
   .topbar { flex-wrap: wrap; }
   .topbar .spacer { display: none; }
   .topbar .btn { flex: 1; }
-  .pill.quiet { display: none; }
   .strip { grid-template-columns: 1fr 1fr; gap: 10px; }
   .m-val { font-size: 22px; }
   .stage { height: 560px; }

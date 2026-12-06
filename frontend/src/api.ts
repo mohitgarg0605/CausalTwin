@@ -7,6 +7,7 @@ export type State = {
   t: number; rows: Row[]; events: Event[]; levers: Record<string, number>
   slo: Record<string, number>; breached: boolean; incident_active: boolean
   busy: string | null; version: number
+  last_action: { seq: number; kind: 'inject' | 'reset' | 'apply'; by: string } | null
 }
 export type GraphEdge = {
   src: string; dst: string; lag: number; strength: number; directed: boolean
@@ -80,16 +81,19 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
   } finally { clearTimeout(timer) }
 }
 
+// random id for this browser tab, so the page can tell its own actions from other visitors' (shared demo)
+export const CLIENT = Math.random().toString(36).slice(2, 12)
+
 export const api = {
   meta: () => call<Meta>('meta'),
   state: (since: number) => call<State>(`state?since=${since}`),
   graph: () => call<GraphView>('graph'),
-  inject: (fault: string | null) => call<{ id: number; blind: boolean; fault: string | null }>('inject', { fault }),
-  reset: () => call('reset', {}),
+  inject: (fault: string | null) => call<{ id: number; blind: boolean; fault: string | null }>('inject', { fault, client: CLIENT }),
+  reset: () => call('reset', { client: CLIENT }),
   diagnose: () => call<Diagnosis>('diagnose', {}),
   whatif: (d: Record<string, number>) => call<WhatIf>('whatif', { do: d }),
   recommend: () => call<Recommendation>('recommend', {}),
-  apply: (d: Record<string, number>, trigger?: Event | null) => call<{ verification_id: number }>('apply', { do: d, trigger }),
+  apply: (d: Record<string, number>, trigger?: Event | null) => call<{ verification_id: number }>('apply', { do: d, trigger, client: CLIENT }),
   verification: () => call<Verification | Record<string, never>>('verification'),
   experiment: () => call<Record<string, unknown>>('experiment', {}),
   replay: () => call<Replay>('replay'),

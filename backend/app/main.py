@@ -33,6 +33,25 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="CausalTwin", lifespan=lifespan)
 
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+       "font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; "
+       "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'")
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    r = await call_next(request)
+    h = r.headers
+    h["X-Content-Type-Options"] = "nosniff"
+    h["X-Frame-Options"] = "DENY"
+    h["Referrer-Policy"] = "no-referrer"
+    h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    h["Cross-Origin-Opener-Policy"] = "same-origin"
+    h["Strict-Transport-Security"] = "max-age=31536000"
+    if not request.url.path.startswith(("/docs", "/redoc")):  # Swagger UI loads from a CDN
+        h["Content-Security-Policy"] = CSP
+    return r
+
 
 def clean(x):
     """JSON-safe: numpy scalars/arrays, tuples, NaN."""
@@ -54,12 +73,18 @@ def clean(x):
 
 class InjectReq(BaseModel):
     fault: str | None = None  # None / unknown = random hidden fault
+    client: str | None = None  # random id of the browser tab (shared-demo notices)
+
+
+class ClientReq(BaseModel):
+    client: str | None = None
 
 
 class DoReq(BaseModel):
     do: dict[str, float] = {}
     horizon: int = 40
     trigger: dict | None = None
+    client: str | None = None
 
 
 def _check_levers(do: dict) -> None:
@@ -94,12 +119,12 @@ def graph():
 
 @app.post("/api/inject")
 def inject(req: InjectReq):
-    return clean(svc.inject(req.fault))
+    return clean(svc.inject(req.fault, req.client))
 
 
 @app.post("/api/reset")
-def reset():
-    return clean(svc.reset())
+def reset(req: ClientReq | None = None):
+    return clean(svc.reset(req.client if req else None))
 
 
 @app.post("/api/diagnose")
@@ -122,7 +147,7 @@ def recommend():
 def apply(req: DoReq):
     _check_levers(req.do)
     _check_trigger(req.trigger)
-    return clean(svc.apply(req.do, req.trigger))
+    return clean(svc.apply(req.do, req.trigger, req.client))
 
 
 @app.get("/api/verification")

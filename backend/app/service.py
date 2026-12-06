@@ -25,6 +25,7 @@ CACHE = Path(__file__).parent / ".twin_cache.pkl"
 BUFFER = 900          # ticks of telemetry kept in memory (75 simulated minutes)
 CONTEXT = 90          # ticks the twin looks at when diagnosing / deciding
 VERIFY_TICKS = 40     # how long an applied fix is tracked against its prediction
+SETTLE = 7            # healthy ticks needed after repaired_t before a new fault
 
 
 class Service:
@@ -39,6 +40,9 @@ class Service:
         self.verifications: list[dict] = []
         self.challenges: list[dict] = []
         self.busy: str | None = None
+        # the live demo is shared: each page tells its own actions from other visitors'
+        self.last_action: dict | None = None
+        self.repaired_t = -1  # when an operator last repaired everything
         self._load_twin()
         self.system.run(1)  # warm
         for _ in range(120):  # some live history so the twin has a baseline
@@ -79,9 +83,15 @@ class Service:
                 self._update_verifications(obs)
             time.sleep(max(0.0, self.tick_seconds - (time.time() - start)))
 
-    def context(self, n: int = CONTEXT) -> pd.DataFrame:
+    def context(self, n: int = CONTEXT, since_repair: bool = False) -> pd.DataFrame:
+        """The last n ticks. since_repair: start at the last operator repair, so an
+        earlier, already repaired incident does not pollute the next diagnosis
+        (back-to-back use dropped accuracy from 13/16 to 9/16, measured)."""
         with self.lock:
-            return pd.DataFrame(self.rows[-n:])
+            rows = self.rows[-n:]
+            if since_repair:
+                rows = [r for r in rows if r["t"] >= self.repaired_t] or rows
+            return pd.DataFrame(rows)
 
     def state(self, since: int = -1) -> dict:
         with self.lock:
@@ -99,28 +109,49 @@ class Service:
                 "incident_active": bool(self.system.faults),
                 "busy": self.busy,
                 "version": self.version,
+                "last_action": self.last_action,
             }
 
+    def _act(self, kind: str, client: str | None) -> int:
+        seq = (self.last_action or {"seq": 0})["seq"] + 1
+        self.last_action = {"seq": seq, "kind": kind, "by": (client or "")[:40]}
+        return seq
+
     # --- break it yourself ------------------------------------------------------
-    def _hurts(self, fault: str, ticks: int = 45) -> bool:
-        """Would this fault push the live system past its limits soon? Checked on a copy."""
+    def _time_to_red(self, fault: str, ticks: int = 120) -> int | None:
+        """Seconds until this fault would visibly hurt users (status turns red), checked on a copy."""
         sim = self.system.fork()
         sim.clear_faults()
         sim.inject(fault)
-        return sum(slo_breached(sim.step()) for _ in range(ticks)) >= 8
+        hist = []
+        for t in range(ticks):
+            hist.append(slo_breached(sim.step()))
+            if sum(hist[-6:]) >= 3:
+                return t + 1
+        return None
 
-    def inject(self, fault: str | None) -> dict:
+    def inject(self, fault: str | None, client: str | None = None) -> dict:
+        # right after a repair, let the shop settle first: the twin needs ~10 healthy
+        # seconds as a baseline (back-to-back: 11/16 right without, 13/16 with, = fresh start)
         with self.lock:
+            wait = self.repaired_t + SETTLE - self.system.t
+        if wait > 0:
+            time.sleep(min(wait, SETTLE) * self.tick_seconds)
+        with self.lock:
+            self._act("inject", client)
             if fault in FAULTS:
                 name = fault
             else:
                 # a hidden fault should be visible to users; at quiet times some are not
                 # prefer faults that will visibly hurt users soon, but keep at least 3
                 # options so the hidden fault stays a real guessing game
-                hurting = [f for f in SLO_FAULTS if self._hurts(f, 45)]
-                if len(hurting) < 3:
-                    hurting = [f for f in SLO_FAULTS if self._hurts(f, 120)]
-                name = random.choice(hurting if len(hurting) >= 3 else SLO_FAULTS)
+                # prefer faults users feel within ~20 s, so the button visibly does something
+                red = {f: self._time_to_red(f) for f in SLO_FAULTS}
+                for limit in (20, 60, 120):
+                    pool = [f for f, s in red.items() if s is not None and s <= limit]
+                    if len(pool) >= 3:
+                        break
+                name = random.choice(pool if len(pool) >= 3 else SLO_FAULTS)
             self.system.clear_faults()
             self.system.inject(name)
             ch = {"id": len(self.challenges) + 1, "fault": name, "t": self.system.t,
@@ -129,8 +160,10 @@ class Service:
             return {"id": ch["id"], "t": ch["t"], "blind": ch["blind"],
                     "fault": None if ch["blind"] else name}
 
-    def reset(self) -> dict:
+    def reset(self, client: str | None = None) -> dict:
         with self.lock:
+            self._act("reset", client)
+            self.repaired_t = self.system.t + 3  # a few ticks for queues to drain
             self.system.clear_faults()
             self.system.overrides = {}
             # size the fleet for today's traffic (about 65% busy), as it normally is
@@ -154,14 +187,17 @@ class Service:
 
     # --- diagnose / decide ------------------------------------------------------
     def diagnose(self) -> dict:
-        ctx = self.context()
+        ctx = self.context(since_repair=True)
         with self.lock:
             events = list(self.system.events)
         res = diagnose(self.twin, ctx, events)
         top = res["ranking"][0]["variable"] if res["ranking"] else None
+        # an early guess (users not hurt yet) is not graded: only a diagnosis of a real failure counts
         with self.lock:
+            red_now = sum(slo_breached(r) for r in self.rows[-6:]) >= 3
+            graded = top and (res["severity"] > 0.05 or red_now)  # users are being hurt by this incident
             open_ = [c for c in self.challenges if c["diagnosis"] is None]
-            if open_ and top:
+            if open_ and graded:
                 c = open_[-1]
                 c["diagnosis"] = top
                 c["diagnosed_after_s"] = round((self.system.t - c["t"]) * self.tick_seconds, 1)
@@ -187,7 +223,7 @@ class Service:
         return bands
 
     def recommend(self) -> dict:
-        ctx = self.context()
+        ctx = self.context(since_repair=True)
         with self.lock:
             events = list(self.system.events)
         return recommend(self.twin, ctx, events)
@@ -195,7 +231,7 @@ class Service:
     def replay(self) -> dict:
         """'What if it never happened?' Counterfactual replay of the current
         incident with the root mechanism repaired from the onset."""
-        ctx = self.context()
+        ctx = self.context(since_repair=True)
         broken = self.twin.nowcast(ctx)
         roots = self.twin.roots(broken)
         X = ctx[self.twin.vars].to_numpy(dtype=float)
@@ -207,13 +243,14 @@ class Service:
                 "counterfactual": {k: cf[:, self.twin.idx[k]].round(4).tolist() for k in KPIS}}
 
     # --- apply & verify -------------------------------------------------------------
-    def apply(self, do: dict, trigger: dict | None = None) -> dict:
-        ctx = self.context()
+    def apply(self, do: dict, trigger: dict | None = None, client: str | None = None) -> dict:
+        ctx = self.context(since_repair=True)
         shifts = self.twin.roots(self.twin.nowcast(ctx))
         if trigger:  # predicted rollback = the broken mechanism restored
             shifts = {}
         paths = self.twin.simulate_many(ctx, [do], VERIFY_TICKS, n=40, seed=0, shifts=shifts)[0]
         with self.lock:
+            self._act("apply", client)
             rolled = self.system.rollback(trigger) if trigger else None
             for k, v in do.items():
                 self.system.set_lever(k, v, source="causaltwin")

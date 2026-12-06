@@ -77,6 +77,7 @@ export function WhatIfPanel({ meta, state, run, busy }: { meta: Meta; state: Sta
       <div className="row">
         <button className="btn primary" disabled={busy || !Object.keys(changed).length} onClick={async () => setRes(await run('Simulating', () => api.whatif(changed)) ?? null)}>Simulate</button>
         <button className="btn" onClick={() => { setVals({}); setRes(null) }}>Clear</button>
+        {!Object.keys(changed).length && <span className="faint">Move a slider first</span>}
       </div>
       {res && <>
         <div className="kpi-pair pop">
@@ -151,13 +152,15 @@ export function ChallengePanel({ meta, busy, onInject, onReset, tick }: { meta: 
     <div className="stack">
       <p className="muted">Break the live system. The twin is never told which fault you picked. Pick a fault and you go straight to Investigate: when the shop turns red, press "Why is it failing?"</p>
       <div className="row"><button className="btn danger" disabled={busy} onClick={() => onInject(null)}>Random hidden fault</button><button className="btn" disabled={busy} onClick={onReset}>Repair everything</button></div>
-      <div className="stack">{Object.entries(meta.faults).map(([k, d]) => <button key={k} className="btn small" disabled={busy} style={{ textAlign: 'left' }} onClick={() => onInject(k)}>{d}</button>)}</div>
+      <div className="stack">{Object.entries(meta.faults).map(([k, d]) => <button key={k} className="btn small" disabled={busy} style={{ textAlign: 'left' }} onClick={() => onInject(k)}>{d}{SILENT.has(k) && <span className="faint"> · silent: users are not affected</span>}</button>)}</div>
       {sb && <><h3>Scoreboard: {sb.solved} of {sb.attempted} correct</h3>
         <table className="t"><tbody>{[...sb.challenges].reverse().map(c => <tr key={c.id}><td>#{c.id}</td><td>{c.fault_desc ?? 'Hidden'}</td>
           <td>{c.diagnosis ? LABEL[c.diagnosis] : '…'}</td><td>{c.correct === null ? '' : c.correct ? '✓' : '✗'}</td></tr>)}</tbody></table></>}
     </div>
   )
 }
+
+const SILENT = new Set(['worker_crash'])  // a real fault that never reaches users: the status stays amber
 
 const SYSTEMS: [string, string][] = [['RE2-ob', 'Online Boutique'], ['RE2-ss', 'Sock Shop'], ['RE2-tt', 'Train Ticket']]
 

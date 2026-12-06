@@ -150,6 +150,9 @@ class System:
         occasional manual config changes. Gives the twin natural variation and
         plenty of red herrings."""
         r = self.rng.random
+        # live demo: background noise must never break the shop by itself, or a
+        # visitor sees it fail with nobody touching it (it did ~4x/hour)
+        demo = getattr(self, "busy_hours", False)
         if r() < 0.004:
             self.events.append({"t": self.t, "type": "deploy", "detail": "routine release", "source": "change"})
         if r() < 0.003:
@@ -159,7 +162,8 @@ class System:
             name = self.rng.choice(["cache_size_gb", "db_pool_size", "workers", "retry_limit"])
             lo, hi = LEVERS[name]
             cur = DEFAULT_LEVERS[name]
-            new = cur * self.rng.uniform(0.6, 1.6) if name != "retry_limit" else self.rng.integers(1, 3)
+            low = 1.0 if demo else 0.6  # demo: only harmless changes (never shrink below the default)
+            new = cur * self.rng.uniform(low, 1.6) if name != "retry_limit" else self.rng.integers(1, 3)
             self.set_lever(name, float(np.clip(new, lo, hi)), source="operator")
 
     def _autoscaler(self, cpu: float) -> None:
@@ -187,7 +191,7 @@ class System:
             base = 520 + 40 * math.sin(2 * math.pi * self.t / 1440)
         traffic = base * rng.lognormal(0, 0.06)
         if self.t < self.spike_until:
-            traffic *= 1.4
+            traffic *= 1.12 if getattr(self, "busy_hours", False) else 1.4  # demo: a bump, not an outage
         if "traffic_surge" in f:
             traffic *= 2.0
 
