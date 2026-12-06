@@ -1,0 +1,257 @@
+{
+ "ob": {
+  "BARO (official scoring)": {
+   "AC@1": 0.624,
+   "AC@3": 0.88,
+   "Avg@5": 0.8367999999999999,
+   "Avg@5 by fault": {
+    "cpu": 0.74,
+    "delay": 0.98,
+    "disk": 0.92,
+    "loss": 0.61,
+    "mem": 0.94
+   },
+   "cases": 125
+  },
+  "N-Sigma": {
+   "AC@1": 0.6,
+   "AC@3": 0.896,
+   "Avg@5": 0.8512000000000001,
+   "Avg@5 by fault": {
+    "cpu": 0.85,
+    "delay": 0.95,
+    "disk": 0.9,
+    "loss": 0.59,
+    "mem": 0.96
+   },
+   "cases": 125
+  },
+  "CausalTwin (sustained shift)": {
+   "AC@1": 0.832,
+   "AC@3": 0.936,
+   "Avg@5": 0.9248000000000001,
+   "Avg@5 by fault": {
+    "cpu": 0.98,
+    "delay": 0.97,
+    "disk": 0.98,
+    "loss": 0.72,
+    "mem": 0.98
+   },
+   "cases": 125
+  }
+ },
+ "ss": {
+  "BARO (official scoring)": {
+   "AC@1": 0.856,
+   "AC@3": 0.992,
+   "Avg@5": 0.96,
+   "Avg@5 by fault": {
+    "cpu": 1.0,
+    "delay": 0.98,
+    "disk": 0.95,
+    "loss": 0.89,
+    "mem": 0.98
+   },
+   "cases": 125
+  },
+  "N-Sigma": {
+   "AC@1": 0.64,
+   "AC@3": 0.952,
+   "Avg@5": 0.8896000000000001,
+   "Avg@5 by fault": {
+    "cpu": 0.94,
+    "delay": 0.9,
+    "disk": 0.93,
+    "loss": 0.79,
+    "mem": 0.89
+   },
+   "cases": 125
+  },
+  "CausalTwin (sustained shift)": {
+   "AC@1": 0.92,
+   "AC@3": 0.992,
+   "Avg@5": 0.9808,
+   "Avg@5 by fault": {
+    "cpu": 1.0,
+    "delay": 0.98,
+    "disk": 0.99,
+    "loss": 0.95,
+    "mem": 0.98
+   },
+   "cases": 125
+  }
+ },
+ "tt": {
+  "BARO (official scoring)": {
+   "AC@1": 0.544,
+   "AC@3": 0.84,
+   "Avg@5": 0.8,
+   "Avg@5 by fault": {
+    "cpu": 0.86,
+    "delay": 0.74,
+    "disk": 0.82,
+    "loss": 0.66,
+    "mem": 0.92
+   },
+   "cases": 125
+  },
+  "N-Sigma": {
+   "AC@1": 0.264,
+   "AC@3": 0.648,
+   "Avg@5": 0.6064,
+   "Avg@5 by fault": {
+    "cpu": 0.61,
+    "delay": 0.58,
+    "disk": 0.48,
+    "loss": 0.5,
+    "mem": 0.86
+   },
+   "cases": 125
+  },
+  "CausalTwin (sustained shift)": {
+   "AC@1": 0.712,
+   "AC@3": 0.96,
+   "Avg@5": 0.9056000000000001,
+   "Avg@5 by fault": {
+    "cpu": 0.96,
+    "delay": 0.83,
+    "disk": 0.97,
+    "loss": 0.8,
+    "mem": 0.97
+   },
+   "cases": 125
+  }
+ },
+ "RE2-ob": {
+  "BARO (official scoring)": {
+   "AC@1": 0.7333333333333333,
+   "AC@3": 0.9444444444444444,
+   "Avg@5": 0.9199999999999999,
+   "Avg@5 by fault": {
+    "cpu": 0.93,
+    "delay": 0.87,
+    "disk": 0.93,
+    "loss": 0.91,
+    "mem": 0.99,
+    "socket": 0.89
+   },
+   "cases": 90
+  },
+  "N-Sigma": {
+   "AC@1": 0.8777777777777778,
+   "AC@3": 0.9555555555555556,
+   "Avg@5": 0.9555555555555555,
+   "Avg@5 by fault": {
+    "cpu": 0.97,
+    "delay": 0.88,
+    "disk": 1.0,
+    "loss": 0.92,
+    "mem": 0.99,
+    "socket": 0.97
+   },
+   "cases": 90
+  },
+  "CausalTwin (sustained shift)": {
+   "AC@1": 0.8666666666666667,
+   "AC@3": 1.0,
+   "Avg@5": 0.9644444444444445,
+   "Avg@5 by fault": {
+    "cpu": 1.0,
+    "delay": 0.92,
+    "disk": 0.97,
+    "loss": 0.95,
+    "mem": 0.97,
+    "socket": 0.97
+   },
+   "cases": 90
+  }
+ },
+ "RE2-ss": {
+  "BARO (official scoring)": {
+   "AC@1": 0.8333333333333334,
+   "AC@3": 0.9666666666666667,
+   "Avg@5": 0.9422222222222223,
+   "Avg@5 by fault": {
+    "cpu": 0.99,
+    "delay": 0.89,
+    "disk": 0.95,
+    "loss": 0.95,
+    "mem": 0.99,
+    "socket": 0.89
+   },
+   "cases": 90
+  },
+  "N-Sigma": {
+   "AC@1": 0.8222222222222222,
+   "AC@3": 0.9555555555555556,
+   "Avg@5": 0.9311111111111112,
+   "Avg@5 by fault": {
+    "cpu": 0.96,
+    "delay": 0.88,
+    "disk": 0.93,
+    "loss": 0.93,
+    "mem": 1.0,
+    "socket": 0.88
+   },
+   "cases": 90
+  },
+  "CausalTwin (sustained shift)": {
+   "AC@1": 0.8777777777777778,
+   "AC@3": 0.9888888888888889,
+   "Avg@5": 0.968888888888889,
+   "Avg@5 by fault": {
+    "cpu": 1.0,
+    "delay": 0.91,
+    "disk": 1.0,
+    "loss": 0.95,
+    "mem": 1.0,
+    "socket": 0.96
+   },
+   "cases": 90
+  }
+ },
+ "RE2-tt": {
+  "BARO (official scoring)": {
+   "AC@1": 0.35555555555555557,
+   "AC@3": 0.8444444444444444,
+   "Avg@5": 0.7422222222222221,
+   "Avg@5 by fault": {
+    "cpu": 0.75,
+    "delay": 0.72,
+    "disk": 0.91,
+    "loss": 0.49,
+    "mem": 0.85,
+    "socket": 0.73
+   },
+   "cases": 90
+  },
+  "N-Sigma": {
+   "AC@1": 0.5,
+   "AC@3": 0.8111111111111111,
+   "Avg@5": 0.7488888888888889,
+   "Avg@5 by fault": {
+    "cpu": 0.71,
+    "delay": 0.77,
+    "disk": 0.95,
+    "loss": 0.48,
+    "mem": 0.87,
+    "socket": 0.72
+   },
+   "cases": 90
+  },
+  "CausalTwin (sustained shift)": {
+   "AC@1": 0.5333333333333333,
+   "AC@3": 0.9333333333333333,
+   "Avg@5": 0.8577777777777778,
+   "Avg@5 by fault": {
+    "cpu": 0.92,
+    "delay": 0.87,
+    "disk": 0.93,
+    "loss": 0.6,
+    "mem": 0.91,
+    "socket": 0.92
+   },
+   "cases": 90
+  }
+ }
+}

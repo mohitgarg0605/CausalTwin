@@ -62,12 +62,22 @@ export type Replay = {
 }
 export type Meta = { faults: Record<string, string>; levers: Record<string, [number, number]>; tick_seconds: number }
 
+const TIMEOUT_MS = 90_000  // the slowest request (fix search under load) takes well under this
+
 async function call<T>(path: string, body?: unknown): Promise<T> {
-  const r = await fetch(`/api/${path}`, body === undefined ? undefined : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  })
-  if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`)
-  return r.json()
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS)  // never leave a spinner running forever
+  try {
+    const r = await fetch(`/api/${path}`, body === undefined ? { signal: ctl.signal } : {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal,
+    })
+    if (!r.ok) throw new Error(`the server answered ${r.status}. ${(await r.text()).slice(0, 160)}`)
+    return await r.json()
+  } catch (e) {
+    if (ctl.signal.aborted) throw new Error('the server took too long to answer. Please try again.')
+    if (e instanceof TypeError) throw new Error('cannot reach the server. Check your connection and try again.')
+    throw e
+  } finally { clearTimeout(timer) }
 }
 
 export const api = {

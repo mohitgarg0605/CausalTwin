@@ -7,3 +7,4 @@ dist/
 .env
 backend/app/.twin_cache.pkl
 backend/bench/last_run.log
+data_ext/

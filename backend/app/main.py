@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import threading
 from contextlib import asynccontextmanager
@@ -62,9 +63,17 @@ class DoReq(BaseModel):
 
 
 def _check_levers(do: dict) -> None:
-    bad = [k for k in do if k not in LEVERS]
+    bad = [k for k in do if k not in LEVERS or not math.isfinite(do[k])]
     if bad:
-        raise HTTPException(400, f"unknown levers: {bad}")
+        raise HTTPException(400, f"unknown levers or invalid values: {bad}")
+    for k, v in do.items():  # the API is public: keep every setting inside its allowed range
+        lo, hi = LEVERS[k]
+        do[k] = min(max(v, lo), hi)
+
+
+def _check_trigger(trigger: dict | None) -> None:
+    if trigger is not None and not (isinstance(trigger.get("t"), int) and isinstance(trigger.get("type"), str)):
+        raise HTTPException(400, "trigger needs an integer 't' and a string 'type'")
 
 
 @app.get("/api/meta")
@@ -112,6 +121,7 @@ def recommend():
 @app.post("/api/apply")
 def apply(req: DoReq):
     _check_levers(req.do)
+    _check_trigger(req.trigger)
     return clean(svc.apply(req.do, req.trigger))
 
 
@@ -137,7 +147,11 @@ def scoreboard():
 
 @app.get("/api/benchmark")
 def benchmark():
-    return json.loads(BENCH.read_text()) if BENCH.exists() else {}
+    out = json.loads(BENCH.read_text()) if BENCH.exists() else {}
+    real = BENCH.with_name("rcaeval_results.json")
+    if real.exists():
+        out["real_systems"] = json.loads(real.read_text())
+    return out
 
 
 if STATIC.exists():
@@ -145,5 +159,6 @@ if STATIC.exists():
 
     @app.get("/{path:path}")
     def spa(path: str):
-        f = STATIC / path
-        return FileResponse(f if path and f.is_file() else STATIC / "index.html")
+        f = (STATIC / path).resolve()
+        inside = f.is_relative_to(STATIC.resolve())  # never serve files outside the built app
+        return FileResponse(f if path and inside and f.is_file() else STATIC / "index.html")

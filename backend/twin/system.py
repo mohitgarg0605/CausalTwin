@@ -164,6 +164,7 @@ class System:
 
     def _autoscaler(self, cpu: float) -> None:
         self.cpu_hist.append(cpu)
+        del self.cpu_hist[:-6]  # only the last 6 ticks are ever used
         if not self.autoscale or "replicas" in self.overrides or self.t % 6:
             return
         avg = float(np.mean(self.cpu_hist[-6:]))
@@ -181,6 +182,9 @@ class System:
 
         # traffic: daily-ish cycle + noise + spikes
         base = 420 + 140 * math.sin(2 * math.pi * self.t / 1440)
+        if getattr(self, "busy_hours", False):
+            # live demo only: stay in the busier half of the day, where faults hurt users
+            base = 520 + 40 * math.sin(2 * math.pi * self.t / 1440)
         traffic = base * rng.lognormal(0, 0.06)
         if self.t < self.spike_until:
             traffic *= 1.4

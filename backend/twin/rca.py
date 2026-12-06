@@ -29,6 +29,7 @@ def diagnose(twin: Twin, window: pd.DataFrame, events: list[dict] | None = None,
     """window: telemetry with some clean ticks before the incident.
     onset: row index where the incident starts (auto-detected if None)."""
     events = events or []
+    window = _after_last_incident(twin, window)
     X = window[twin.vars].to_numpy(dtype=float)
     U = twin.abduce(window)
     L = twin.max_lag
@@ -106,8 +107,17 @@ def diagnose(twin: Twin, window: pd.DataFrame, events: list[dict] | None = None,
     with np.errstate(invalid="ignore", divide="ignore"):
         innocent = sorted(v for v in twin.vars if v not in broken and v not in twin.kpis and v not in twin.levers
                           and abs(np.nan_to_num(np.corrcoef(X[:, twin.idx[v]], X[:, twin.idx[twin.kpis[0]]])[0, 1])) > 0.5)
-    return {"onset": int(onset), "severity": severity, "ranking": results, "broken": broken,
+    return {"onset": int(onset), "onset_t": int(window["t"].iloc[onset]) if "t" in window else int(onset), "severity": severity, "ranking": results, "broken": broken,
             "correlated_but_innocent": innocent}
+
+
+def _after_last_incident(twin: Twin, window: pd.DataFrame, gap: int = 8, keep: int = 25) -> pd.DataFrame:
+    """Drop an older, already finished incident, if enough healthy data follows."""
+    bad = np.flatnonzero(twin.breaching(window[twin.vars].to_numpy(dtype=float)))
+    n = len(window)
+    ends = [t for t, nxt in zip(bad, list(bad[1:]) + [n + gap]) if nxt - t > gap]  # last tick of each episode
+    ends = [t for t in ends if n - t - 1 >= keep and t < n - gap]
+    return window.iloc[ends[-1] + 3:].reset_index(drop=True) if ends else window
 
 
 def _path_to_kpi(twin: Twin, v: str) -> list[str]:

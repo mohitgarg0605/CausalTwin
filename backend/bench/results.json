@@ -27,8 +27,8 @@
     "n_incidents": 54,
     "summary": {
       "CausalTwin (counterfactual)": {
-        "top1": 0.796,
-        "top3": 0.944
+        "top1": 0.778,
+        "top3": 0.926
       },
       "Most anomalous metric": {
         "top1": 0.519,
@@ -43,7 +43,7 @@
       "bad_deploy": 1.0,
       "cache_node_loss": 0.67,
       "db_missing_index": 0.83,
-      "network_degradation": 0.5,
+      "network_degradation": 0.33,
       "noisy_neighbor": 1.0,
       "pool_leak": 0.5,
       "retry_misconfig": 0.67,

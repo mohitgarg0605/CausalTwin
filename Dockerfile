@@ -18,4 +18,4 @@ USER user
 # train the twin while building, so the page opens quickly
 RUN python -c "import app.service as s; s.Service(0)"
 EXPOSE 7860
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "7860"]
+CMD uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-7860}

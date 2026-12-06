@@ -18,7 +18,7 @@ from twin.model import Twin
 from twin.pipeline import build_twin
 from twin.rca import diagnose
 from twin.recommend import recommend
-from twin.system import (DEFAULT_LEVERS, FAULTS, KPIS, LEVERS, SLO, TRUE_EDGES, VARIABLES, System,
+from twin.system import (DEFAULT_LEVERS, FAULTS, KPIS, LEVERS, SLO, SLO_FAULTS, TRUE_EDGES, VARIABLES, System,
                          slo_breached)
 
 CACHE = Path(__file__).parent / ".twin_cache.pkl"
@@ -32,6 +32,7 @@ class Service:
         self.lock = threading.RLock()
         self.tick_seconds = tick_seconds
         self.system = System(seed)
+        self.system.busy_hours = True  # live demo keeps traffic where faults visibly hurt
         self.rows: list[dict] = []
         self.version = 1
         self.versions: list[dict] = []
@@ -72,6 +73,9 @@ class Service:
                 obs = self.system.step()
                 self.rows.append(obs)
                 del self.rows[:-BUFFER]
+                # bounded memory on a long-running server (forks copy the whole system)
+                if len(self.system.events) > 3000:
+                    del self.system.events[:-2000]
                 self._update_verifications(obs)
             time.sleep(max(0.0, self.tick_seconds - (time.time() - start)))
 
@@ -98,9 +102,25 @@ class Service:
             }
 
     # --- break it yourself ------------------------------------------------------
+    def _hurts(self, fault: str, ticks: int = 45) -> bool:
+        """Would this fault push the live system past its limits soon? Checked on a copy."""
+        sim = self.system.fork()
+        sim.clear_faults()
+        sim.inject(fault)
+        return sum(slo_breached(sim.step()) for _ in range(ticks)) >= 8
+
     def inject(self, fault: str | None) -> dict:
         with self.lock:
-            name = fault if fault in FAULTS else random.choice(list(FAULTS))
+            if fault in FAULTS:
+                name = fault
+            else:
+                # a hidden fault should be visible to users; at quiet times some are not
+                # prefer faults that will visibly hurt users soon, but keep at least 3
+                # options so the hidden fault stays a real guessing game
+                hurting = [f for f in SLO_FAULTS if self._hurts(f, 45)]
+                if len(hurting) < 3:
+                    hurting = [f for f in SLO_FAULTS if self._hurts(f, 120)]
+                name = random.choice(hurting if len(hurting) >= 3 else SLO_FAULTS)
             self.system.clear_faults()
             self.system.inject(name)
             ch = {"id": len(self.challenges) + 1, "fault": name, "t": self.system.t,
@@ -113,9 +133,12 @@ class Service:
         with self.lock:
             self.system.clear_faults()
             self.system.overrides = {}
+            # size the fleet for today's traffic (about 65% busy), as it normally is
+            load = float(np.mean([r["traffic_rps"] for r in self.rows[-20:]]))
+            self.system.set_lever("replicas", max(4, int(np.ceil(load / 72))), source="operator")
             for k, v in DEFAULT_LEVERS.items():
                 if k == "replicas":
-                    continue  # the autoscaler owns it; cutting it now would cause an outage
+                    continue
                 self.system.set_lever(k, v, source="operator")
             return {"ok": True}
 
@@ -135,8 +158,6 @@ class Service:
         with self.lock:
             events = list(self.system.events)
         res = diagnose(self.twin, ctx, events)
-        res["window_start_t"] = int(ctx["t"].iloc[0])
-        res["onset_t"] = int(ctx["t"].iloc[res["onset"]])
         top = res["ranking"][0]["variable"] if res["ranking"] else None
         with self.lock:
             open_ = [c for c in self.challenges if c["diagnosis"] is None]
@@ -229,7 +250,7 @@ class Service:
 
     def verification(self, vid: int | None = None) -> dict:
         with self.lock:
-            if not self.verifications:
+            if not self.verifications or (vid is not None and not 1 <= vid <= len(self.verifications)):
                 return {}
             v = self.verifications[-1] if vid is None else self.verifications[vid - 1]
             return {**v, "track_record": self.track_record()}
